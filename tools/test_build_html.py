@@ -1,6 +1,10 @@
 """build_html.py 단위 테스트: python -m unittest discover -s tools"""
+import base64
+import re
+import tempfile
 import unittest
 from html.parser import HTMLParser
+from pathlib import Path
 
 import build_html
 import hanja_readings
@@ -244,6 +248,8 @@ class BuildHtmlTest(unittest.TestCase):
             ("不報虞", "불부우"), ("剡上", "염상"), ("畚蕢", "분궤"),
             # 번역 점검에서 확인한 정음
             ("幅巾", "복건"), ("全幅", "전폭"), ("皆袒免", "개단문"),
+            # 圖式의 정음 (不 = 否)
+            ("姑在則不", "고재즉부"), ("三辟積", "삼벽적"), ("告利成", "고이성"),
         ):
             self.assertEqual(hanja_readings.plain_reading_string(hanja), reading, hanja)
 
@@ -304,6 +310,142 @@ class BuildHtmlTest(unittest.TestCase):
                     text.count(cl),
                     f"{f.name}: {op}/{cl} 괄호 개수 불일치 ({text.count(op)} != {text.count(cl)})",
                 )
+
+
+FIGURE_PAGES = {
+    126: """<!-- p.126 | 卷三 圖式 1a -->
+
+## 圖式
+
+<!-- 도: 배치 | 원본: plan.png | 관련: 襲 | 방위: 上北右東 -->
+### 卒襲爲位之圖
+
+<!-- 자리: 행1 열2 -->
+房
+
+<!-- 선: 벽 | 행2 -->
+
+<!-- 자리: 행2-3 열1 | 틀: 네모 -->
+尸牀
+奠
+""",
+    127: """<!-- p.127 | 卷三 圖式 1b -->
+
+<!-- 도: 그림 | 원본: pic.png -->
+### 充耳圖
+
+充耳
+""",
+    131: "<!-- p.131 | 卷三 圖式 3b -->\n\n四禮便覽卷之三圖式",
+    132: "<!-- p.132 | 卷三 張1a -->\n\n# 四禮便覽卷之三\n\n喪禮一\n\n## 襲\n\n襲具",
+}
+FIGURE_KO = {
+    ("권3", "圖式"): [
+        "## 도식(圖式)",
+        "### 습을 마치고 자리 잡는 그림",
+        "방",
+        "시상\n전",
+        "### 귀막이 그림",
+        "귀막이",
+    ],
+}
+
+
+class FigureHtmlTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.dir = Path(self.tmp.name)
+        for name in ("plan.png", "pic.png"):
+            (self.dir / name).write_bytes(b"\x89PNG fake")
+
+    def tearDown(self):
+        self.tmp.cleanup()
+
+    def build(self, pages=FIGURE_PAGES, translations=FIGURE_KO):
+        return build_html.generate_html_document(pages, translations=translations, figures_dir=self.dir)
+
+    def test_figures_chapter_opens_the_volume_with_grid_images_and_translation(self):
+        doc = self.build()
+        validator = StrictTagValidator()
+        validator.feed(doc)
+        self.assertEqual((validator.errors, validator.stack), ([], []))
+        volume = rehydrate(doc).split('class="volume-section" id="vol3"')[1].split('class="volume-section" id="vol4"')[0]
+        self.assertLess(volume.index("fig-box"), volume.index("vol-header"))
+        for page in (126, 127, 131, 132):
+            self.assertEqual(volume.count(f'id="p{page}"'), 1)
+        self.assertIn('style="grid-row: 1 / span 1; grid-column: 2 / span 1"', volume)
+        self.assertIn('style="grid-row: 2 / span 2; grid-column: 1 / span 1"', volume)
+        self.assertIn("frame-네모", volume)
+        self.assertIn('class="fig-line fig-line-벽" style="grid-row: 2"', volume)
+        self.assertIn("repeat(2, minmax(", volume)
+        self.assertIn("<ruby>牀<rt>상</rt></ruby><br>", volume)  # 블록 안의 줄바꿈 유지
+        self.assertIn("시상<br>전", volume)
+        self.assertIn("위가 북(北), 오른쪽이 동(東)", volume)
+        data = base64.b64encode(b"\x89PNG fake").decode()
+        self.assertEqual(volume.count(f"data:image/png;base64,{data}"), 2)
+        self.assertEqual(volume.count('class="fig-grid"'), 1)  # 그림 종류는 격자를 만들지 않는다
+        self.assertEqual(volume.count('class="fig-list"'), 1)
+        self.assertIn("vol-colophon", volume.split("vol-header")[0])
+
+    def test_figures_and_body_headings_link_to_each_other_and_enter_contents(self):
+        doc = self.build()
+        body_id = re.search(r'<h2 class="sec-h2[^"]*" id="([^"]+)"[^>]*><span class="ori-heading">.{0,200}?襲', rehydrate(doc).replace("<ruby>襲<rt>습</rt></ruby>", "襲").split('class="vol-header"')[1]).group(1)
+        figure_id = re.search(r'class="fig-links">관련 그림: <a class="page-jump-link" href="#([^"]+)">卒襲爲位之圖</a>', doc).group(1)
+        self.assertIn(f'id="{figure_id}"', doc)
+        self.assertIn(f'href="#{body_id}">襲</a>', doc)
+        sidebar = doc.split('class="paper-sheet"')[0]
+        self.assertLess(sidebar.index("圖式"), sidebar.index("卒襲爲位之圖"))
+        self.assertIn(f'href="#{figure_id}"', sidebar)
+
+    def test_translation_count_mismatch_is_rejected(self):
+        short = {("권3", "圖式"): FIGURE_KO[("권3", "圖式")][:-1]}
+        with self.assertRaisesRegex(ValueError, "圖式"):
+            self.build(translations=short)
+        long = {("권3", "圖式"): FIGURE_KO[("권3", "圖式")] + ["남음"]}
+        with self.assertRaisesRegex(ValueError, "圖式"):
+            self.build(translations=long)
+
+    def test_missing_image_and_unknown_related_heading_are_rejected(self):
+        (self.dir / "pic.png").unlink()
+        with self.assertRaisesRegex(ValueError, "pic.png"):
+            self.build()
+        (self.dir / "pic.png").write_bytes(b"x")
+        pages = dict(FIGURE_PAGES)
+        pages[126] = pages[126].replace("관련: 襲", "관련: 小斂")
+        with self.assertRaisesRegex(ValueError, "小斂"):
+            self.build(pages=pages)
+
+    def test_figure_text_is_searchable_gets_ruby_and_survives_core_only_mode(self):
+        self.assertIn(".fig-text", build_html.JS_SCRIPT.split("const blocks = root.querySelectorAll(")[1].split(";")[0])
+        css = build_html.CSS_STYLES
+        self.assertIn('body:not([data-ruby="off"]) .fig-text.ori-block', css)
+        self.assertIn("body.core-only .fig-box .layer-note", css)
+
+    def test_each_figure_folds_and_opens_again_when_reached(self):
+        doc = self.build()
+        self.assertEqual(doc.count('<details class="fig-fold" open'), 2)  # 그림마다 하나, 처음엔 펼침
+        self.assertEqual(doc.count('<summary class="fig-fold-bar"></summary>'), 2)
+        css = build_html.CSS_STYLES
+        self.assertIn('content: "▾ 그림 접기"', css)
+        self.assertIn('content: "▸ 그림 펼치기"', css)
+        script = build_html.JS_SCRIPT
+        reveal = script.split("function revealElementSection(el) {")[1].split("\n  }")[0]
+        self.assertIn("openFolds(el)", reveal)  # 링크·목차·검색·쪽 이동이 모두 거치는 길
+        self.assertIn("el.nextElementSibling", script.split("function openFolds(el) {")[1].split("\n  }")[0])
+        self.assertIn("details.fig-fold:not([open])", script)  # 인쇄할 때는 모두 편다
+
+    def test_picture_without_labels_has_no_empty_list(self):
+        pages = dict(FIGURE_PAGES)
+        pages[127] = pages[127].replace("\n\n充耳\n", "\n")
+        translations = {("권3", "圖式"): FIGURE_KO[("권3", "圖式")][:-1]}
+        doc = self.build(pages=pages, translations=translations)
+        self.assertNotIn('class="fig-list"', doc)
+
+    def test_wide_plan_scrolls_from_the_east_edge_and_pictures_stay_on_screen(self):
+        css = build_html.CSS_STYLES
+        # ltr 스크롤 상자 안의 rtl 격자는 왼쪽으로 넘친 칸에 닿을 수 없다
+        self.assertIn(".fig-scroll { overflow-x: auto; direction: rtl; }", css)
+        self.assertIn(".fig-picture .fig-img { max-height: 34rem; }", css)
 
 
 if __name__ == "__main__":
