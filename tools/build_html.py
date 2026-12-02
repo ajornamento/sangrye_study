@@ -1528,6 +1528,11 @@ body.core-only .standalone-note-para {
   color: var(--ink-supp);
 }
 .fig-grid .ko-block { text-align: center; word-break: keep-all; }
+/* 그림 속 번역(밥·국수 같은 한글 꼬리표)은 원문 글자와 색으로 구별한다 */
+.fig-cell .ko-block [class*="cartouche"] {
+  color: var(--ink-supp);
+  border-color: var(--ink-supp);
+}
 
 body.core-only .fig-box .layer-note { display: block; }
 

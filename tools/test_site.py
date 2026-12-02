@@ -84,6 +84,12 @@ class SiteTest(unittest.TestCase):
         self.assertIn("window.SARYE", self.files["vol4.html"])
         self.assertIn('[132,193,"vol3.html"]', self.files["vol4.html"].replace(" ", ""))
 
+    def test_translated_labels_in_figures_have_their_own_colour(self):
+        css = build_html.CSS_STYLES
+        rule = css.split('.fig-cell .ko-block [class*="cartouche"] {')[1].split("}")[0]
+        self.assertIn("color: var(--ink-supp)", rule)
+        self.assertIn("border-color: var(--ink-supp)", rule)
+
     def test_figure_images_are_files_not_base64(self):
         doc = self.files["vol3.html"]
         self.assertNotIn("data:image", doc)
