@@ -212,7 +212,7 @@ class BuildHtmlTest(unittest.TestCase):
         self.assertIn("<ruby>斬<rt>참</rt></ruby><ruby>衰<rt>최</rt></ruby>", full)
         self.assertIn("<ruby>齊<rt>자</rt></ruby><ruby>衰<rt>최</rt></ruby>", full)
         self.assertIn("<ruby>秫<rt>술</rt></ruby><ruby>灰<rt>회</rt></ruby>", full)
-        self.assertIn("한자음: 켜짐", doc)
+        self.assertIn('id="selRuby"', doc)
 
     def test_hanja_readings_cover_entire_corpus_and_polyphones(self):
         from pathlib import Path
@@ -447,6 +447,34 @@ class FigureHtmlTest(unittest.TestCase):
         self.assertIn("details.fig-fold", handler)
         self.assertIn("some(d => !d.open)", handler)  # 하나라도 접혀 있으면 모두 펼침, 아니면 모두 접음
         self.assertIn("'toggle'", handler)  # 그림을 하나씩 접고 펴도 단추 글자를 맞춘다
+
+    def test_view_settings_panel_lists_every_option_in_selects_and_checkboxes(self):
+        import re
+        doc = self.build()
+        self.assertIn('id="btnView"', doc)
+        panel = doc.split('id="viewPanel"')[1].split("</header>")[0]
+        for select_id, values in (
+            ("selRuby", ["on", "hover", "off"]),
+            ("selTrans", ["both", "ko", "ori"]),
+            ("selTheme", ["hanji", "white", "dark"]),
+        ):
+            block = re.search(rf'<select id="{select_id}"[^>]*>(.*?)</select>', panel, re.S).group(1)
+            self.assertEqual(re.findall(r'<option value="([^"]+)"', block), values, select_id)
+        for box_id in ("chkCoreOnly", "chkJegu", "chkBrackets", "chkPages"):
+            self.assertRegex(panel, rf'<input type="checkbox" id="{box_id}"')
+        for button_id in ("fontSmaller", "fontReset", "fontLarger"):
+            self.assertIn(f'id="{button_id}"', panel)
+        # 순환 단추는 없앴다
+        for gone in ("btnRuby", "btnTrans", "btnTheme", "btnCoreOnly", "btnJeguSplit", "btnBrackets", "btnPages"):
+            self.assertNotIn(f'id="{gone}"', doc)
+        # 이전에 저장한 설정 이름은 그대로 써서 사용자의 선택이 유지된다
+        script = build_html.JS_SCRIPT
+        for key in ("sarye_ruby", "sarye_trans", "sarye_theme"):
+            self.assertIn(f"'{key}'", script)
+        self.assertIn("addEventListener('change'", script)
+        # 쪽 번호로 이동할 때 숨긴 쪽 번호를 다시 켜는 곳이 체크박스를 쓴다
+        self.assertNotIn("getElementById('btnPages')", script)
+        self.assertIn("getElementById('chkPages')", script)
 
     def test_picture_without_labels_has_no_empty_list(self):
         pages = dict(FIGURE_PAGES)

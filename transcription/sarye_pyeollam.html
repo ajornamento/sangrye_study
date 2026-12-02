@@ -180,6 +180,37 @@ body {
   gap: 0.4rem;
 }
 
+.view-wrap { position: relative; }
+.view-panel {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 120;
+  min-width: 290px;
+  padding: 0.8rem 0.9rem;
+  background: var(--bg-paper);
+  color: var(--ink-main);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+}
+.view-panel[hidden] { display: none; }
+.view-row { display: flex; align-items: center; justify-content: space-between; gap: 0.8rem; margin: 0.45rem 0; }
+.view-row label, .view-label { font-weight: 600; color: var(--ink-note); }
+.view-row select {
+  min-width: 11.5rem;
+  padding: 0.22rem 0.4rem;
+  font-size: 12.5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 4px;
+  background: var(--bg-paper);
+  color: var(--ink-main);
+}
+.view-checks { margin: 0.6rem 0; padding: 0.5rem 0; border-top: 1px dashed var(--border); border-bottom: 1px dashed var(--border); }
+.view-checks label { display: block; margin: 0.28rem 0; cursor: pointer; }
+.view-size { display: inline-flex; gap: 0.3rem; }
+
 .search-wrap {
   display: flex;
   align-items: center;
@@ -1027,16 +1058,49 @@ mark.search-hit.current-hit {
         <button type="button" class="icon-btn" id="prevHitBtn" title="이전 검색 결과">▲</button>
         <button type="button" class="icon-btn" id="nextHitBtn" title="다음 검색 결과">▼</button>
       </div>
-      <button type="button" class="opt-btn active" id="btnRuby" title="한자 독음(음) 표시 전환 (켜짐 / 마우스 / 꺼짐)">한자음: 켜짐</button>
-      <button type="button" class="opt-btn active" id="btnTrans" title="한글 번역 보기 전환 (대역 / 한글만 / 원문만)">번역: 대역</button>
-      <button type="button" class="opt-btn" id="btnCoreOnly" title="세주·선유설·제구를 접고 가례 본문과 보충문만 읽습니다">본문만</button>
-      <button type="button" class="opt-btn active" id="btnJeguSplit" title="제구(諸具) 물품을 항목별로 줄바꿈해 표시합니다">제구 줄바꿈</button>
-      <button type="button" class="opt-btn" id="btnBrackets" title="원문 전사 괄호 기호(〈〉｛｝) 표시 전환">괄호 기호</button>
-      <button type="button" class="opt-btn active" id="btnPages" title="PDF 쪽 번호 및 장차 배지 표시 전환">쪽 번호</button>
-      <button type="button" class="icon-btn" id="fontSmaller" title="글자 작게">A-</button>
-      <button type="button" class="icon-btn" id="fontReset" title="기본 크기">A</button>
-      <button type="button" class="icon-btn" id="fontLarger" title="글자 크게">A+</button>
-      <button type="button" class="opt-btn" id="btnTheme" title="배경 테마 전환">배경: 한지</button>
+      <div class="view-wrap">
+        <button type="button" class="opt-btn" id="btnView" aria-expanded="false" aria-controls="viewPanel" title="한자음·번역·글자 크기 등 보기 방식을 바꿉니다">보기 설정 ▾</button>
+        <div class="view-panel" id="viewPanel" role="group" aria-label="보기 설정" hidden>
+          <div class="view-row">
+            <label for="selRuby">한자음</label>
+            <select id="selRuby">
+              <option value="on">항상 표시</option>
+              <option value="hover">마우스를 올릴 때만</option>
+              <option value="off">표시 안 함</option>
+            </select>
+          </div>
+          <div class="view-row">
+            <label for="selTrans">번역</label>
+            <select id="selTrans">
+              <option value="both">원문과 번역 함께</option>
+              <option value="ko">번역만</option>
+              <option value="ori">원문만</option>
+            </select>
+          </div>
+          <div class="view-row">
+            <label for="selTheme">배경</label>
+            <select id="selTheme">
+              <option value="hanji">한지</option>
+              <option value="white">백지</option>
+              <option value="dark">야간</option>
+            </select>
+          </div>
+          <div class="view-checks">
+            <label title="세주·선유설·제구를 접고 가례 본문과 보충문만 읽습니다"><input type="checkbox" id="chkCoreOnly"> 본문만 (세주·선유설·제구 접기)</label>
+            <label title="제구(諸具) 물품을 항목별로 줄바꿈해 표시합니다"><input type="checkbox" id="chkJegu" checked> 제구 항목마다 줄바꿈</label>
+            <label title="원문 전사 괄호 기호를 글자로 표시합니다"><input type="checkbox" id="chkBrackets"> 원문 괄호 기호 표시</label>
+            <label title="PDF 쪽 번호와 장차 배지를 표시합니다"><input type="checkbox" id="chkPages" checked> 쪽 번호 표시</label>
+          </div>
+          <div class="view-row">
+            <span class="view-label">글자 크기</span>
+            <span class="view-size">
+              <button type="button" class="icon-btn" id="fontSmaller" title="글자 작게">A-</button>
+              <button type="button" class="icon-btn" id="fontReset" title="기본 크기">A</button>
+              <button type="button" class="icon-btn" id="fontLarger" title="글자 크게">A+</button>
+            </span>
+          </div>
+        </div>
+      </div>
     </div>
   </header>
 
@@ -2174,8 +2238,8 @@ mark.search-hit.current-hit {
           e.preventDefault();
           revealElementSection(target);
           if (target.classList.contains('page-mark')) {
-            body.classList.remove('hide-pages');
-            document.getElementById('btnPages')?.classList.add('active');
+            const pagesBox = document.getElementById('chkPages');
+            if (pagesBox) { pagesBox.checked = true; pagesBox.dispatchEvent(new Event('change')); }
           }
           jumpTo(target);
           // 즉시 이동하면 중간 제목을 지나가지 않으므로 누른 목차 항목을 직접 강조한다
@@ -2208,19 +2272,35 @@ mark.search-hit.current-hit {
     });
   });
 
-  // 보기 옵션 버튼들
-  function bindToggle(btnId, bodyClass, invertActive) {
-    const btn = document.getElementById(btnId);
-    if (!btn) return;
-    btn.addEventListener('click', () => {
-      body.classList.toggle(bodyClass);
-      const has = body.classList.contains(bodyClass);
-      btn.classList.toggle('active', invertActive ? !has : has);
-    });
+  // 보기 설정 패널 열고 닫기
+  const btnView = document.getElementById('btnView');
+  const viewPanel = document.getElementById('viewPanel');
+  function setViewPanel(open) {
+    if (!viewPanel) return;
+    viewPanel.hidden = !open;
+    btnView.setAttribute('aria-expanded', String(open));
+    btnView.classList.toggle('active', open);
   }
+  btnView?.addEventListener('click', () => setViewPanel(viewPanel.hidden));
+  document.addEventListener('click', e => {
+    if (viewPanel && !viewPanel.hidden && !viewPanel.contains(e.target) && !btnView.contains(e.target)) setViewPanel(false);
+  });
+  document.addEventListener('keydown', e => { if (e.key === 'Escape') setViewPanel(false); });
 
-  bindToggle('btnCoreOnly', 'core-only', false);
-  bindToggle('btnJeguSplit', 'jegu-split', false);
+  // 보기 설정: 체크박스
+  function bindCheck(id, apply) {
+    const box = document.getElementById(id);
+    if (!box) return;
+    apply(box.checked);
+    box.addEventListener('change', () => apply(box.checked));
+  }
+  bindCheck('chkCoreOnly', on => body.classList.toggle('core-only', on));
+  bindCheck('chkJegu', on => body.classList.toggle('jegu-split', on));
+  bindCheck('chkBrackets', on => {
+    body.classList.toggle('show-brackets', on);
+    body.classList.toggle('hide-brackets', !on);
+  });
+  bindCheck('chkPages', on => body.classList.toggle('hide-pages', !on));
 
   // 圖式의 그림을 권마다 한꺼번에 접고 편다
   const figButtons = Array.from(document.querySelectorAll('.fig-all-btn'));
@@ -2240,7 +2320,6 @@ mark.search-hit.current-hit {
   document.addEventListener('toggle', syncFigButtons, true);
   syncFigButtons();
   // 그림 단추 끝
-  bindToggle('btnPages', 'hide-pages', true);
 
   // 한자음 루비는 화면 근처의 본문에만 만든다. 5만 개를 모두 두면 권을 바꿀 때 몇 초씩 걸린다.
   const rubyUnits = document.querySelectorAll('.volume-section [data-r]');
@@ -2293,52 +2372,24 @@ mark.search-hit.current-hit {
     rubyUnits.forEach(u => (on && nearUnits.has(u)) ? hydrate(u) : dehydrate(u));
   }
 
-  // 한자 독음(루비) 보기 모드 전환 (켜짐 -> 마우스 -> 꺼짐)
-  const rubyModes = ['on', 'hover', 'off'];
-  const rubyLabels = { on: '한자음: 켜짐', hover: '한자음: 마우스', off: '한자음: 꺼짐' };
-  let rubyIdx = Math.max(0, rubyModes.indexOf(localStorage.getItem('sarye_ruby') || 'on'));
-  const btnRuby = document.getElementById('btnRuby');
-  function applyRubyMode() {
-    const m = rubyModes[rubyIdx];
+  // 보기 설정: 콤보박스(한자음, 번역). 선택한 값은 브라우저에 저장한다
+  function bindSelect(id, storageKey, allowed, fallback, apply) {
+    const box = document.getElementById(id);
+    const saved = localStorage.getItem(storageKey);
+    const value = allowed.includes(saved) ? saved : fallback;
+    if (box) box.value = value;
+    apply(value);
+    box?.addEventListener('change', () => {
+      localStorage.setItem(storageKey, box.value);
+      apply(box.value);
+    });
+  }
+  bindSelect('selRuby', 'sarye_ruby', ['on', 'hover', 'off'], 'on', m => {
     body.dataset.ruby = m;
-    if (btnRuby) {
-      btnRuby.textContent = rubyLabels[m];
-      btnRuby.classList.toggle('active', m !== 'off');
-    }
-    localStorage.setItem('sarye_ruby', m);
     syncRuby();
-  }
-  applyRubyMode();
-  btnRuby?.addEventListener('click', () => {
-    rubyIdx = (rubyIdx + 1) % rubyModes.length;
-    applyRubyMode();
   });
-
-  // 번역 보기 모드 전환 (대역 -> 번역만 -> 원문만)
-  const transModes = ['both', 'ko', 'ori'];
-  const transLabels = { both: '번역: 대역', ko: '번역: 한글만', ori: '번역: 원문만' };
-  let transIdx = Math.max(0, transModes.indexOf(localStorage.getItem('sarye_trans') || 'both'));
-  const btnTrans = document.getElementById('btnTrans');
-  function applyTransMode() {
-    const m = transModes[transIdx];
+  bindSelect('selTrans', 'sarye_trans', ['both', 'ko', 'ori'], 'both', m => {
     body.dataset.trans = m;
-    if (btnTrans) {
-      btnTrans.textContent = transLabels[m];
-      btnTrans.classList.toggle('active', m !== 'ori');
-    }
-    localStorage.setItem('sarye_trans', m);
-  }
-  applyTransMode();
-  btnTrans?.addEventListener('click', () => {
-    transIdx = (transIdx + 1) % transModes.length;
-    applyTransMode();
-  });
-
-  const btnBrackets = document.getElementById('btnBrackets');
-  btnBrackets?.addEventListener('click', () => {
-    const showing = body.classList.toggle('show-brackets');
-    body.classList.toggle('hide-brackets', !showing);
-    btnBrackets.classList.toggle('active', showing);
   });
 
   // 글자 크기 조절
@@ -2362,21 +2413,9 @@ mark.search-hit.current-hit {
     applyScale();
   });
 
-  // 테마 전환
-  const themes = ['hanji', 'white', 'dark'];
-  const themeNames = { hanji: '한지', white: '백지', dark: '야간' };
-  let themeIdx = Math.max(0, themes.indexOf(localStorage.getItem('sarye_theme') || 'hanji'));
-  const btnTheme = document.getElementById('btnTheme');
-  function applyTheme() {
-    const t = themes[themeIdx];
+  // 배경 테마
+  bindSelect('selTheme', 'sarye_theme', ['hanji', 'white', 'dark'], 'hanji', t => {
     body.dataset.theme = t;
-    if (btnTheme) btnTheme.textContent = '배경: ' + themeNames[t];
-    localStorage.setItem('sarye_theme', t);
-  }
-  applyTheme();
-  btnTheme?.addEventListener('click', () => {
-    themeIdx = (themeIdx + 1) % themes.length;
-    applyTheme();
   });
 
   // 본문 검색 및 쪽 번호 바로가기
@@ -2524,8 +2563,8 @@ mark.search-hit.current-hit {
     if (pm) {
       const target = document.getElementById('p' + parseInt(pm[1], 10));
       if (target) {
-        body.classList.remove('hide-pages');
-        document.getElementById('btnPages')?.classList.add('active');
+        const pagesBox = document.getElementById('chkPages');
+        if (pagesBox) { pagesBox.checked = true; pagesBox.dispatchEvent(new Event('change')); }
         revealElementSection(target);
         jumpTo(target);
         target.classList.add('flash-target');
