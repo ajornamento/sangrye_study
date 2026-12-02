@@ -1040,6 +1040,20 @@ body {
 .toc-vol-group.collapsed .toc-vol-list { display: none; }
 
 .toc-item { margin: 0.12rem 0; }
+.toc-item.lvl-2 { display: flex; align-items: baseline; }
+.toc-item.lvl-2 > .toc-link { flex: 1; min-width: 0; }
+.toc-sec-toggle {
+  flex: none;
+  width: 1.4rem;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-note);
+  font-size: 12px;
+  cursor: pointer;
+}
+.toc-sec-toggle.closed { transform: rotate(-90deg); }
+.toc-item.sec-closed { display: none; }
 
 .toc-item.lvl-2 > a {
   font-weight: 700;
@@ -1871,9 +1885,20 @@ JS_SCRIPT = r"""
     });
   });
 
+  // 목차 대항목(圖式, 初終, 襲…) 접고 펴기
+  function setSecClosed(btn, closed) {
+    btn.classList.toggle('closed', closed);
+    btn.setAttribute('aria-expanded', String(!closed));
+    document.querySelectorAll('.toc-item.lvl-3[data-sec="' + btn.dataset.sec + '"]').forEach(li => li.classList.toggle('sec-closed', closed));
+  }
+  document.querySelectorAll('button.toc-sec-toggle').forEach(btn => {
+    btn.addEventListener('click', () => setSecClosed(btn, btn.getAttribute('aria-expanded') === 'true'));
+  });
+
   // 목차 필터링
   tocFilter.addEventListener('input', () => {
     const q = tocFilter.value.trim().toLowerCase();
+    if (q) document.querySelectorAll('button.toc-sec-toggle').forEach(btn => setSecClosed(btn, false));
     document.querySelectorAll('.toc-vol-group').forEach(grp => {
       let anyVisible = false;
       grp.querySelectorAll('.toc-item').forEach(item => {
@@ -2368,13 +2393,27 @@ def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
         vol_sections_html.append(sec_html)
 
         toc_items = []
-        for item in toc:
+        sec_no = -1
+        for pos, item in enumerate(toc):
             lvl = item["level"]
+            if lvl == 2:
+                sec_no += 1
+            sec_id = f'{meta["id"]}-{max(sec_no, 0)}'
+            has_children = lvl == 2 and pos + 1 < len(toc) and toc[pos + 1]["level"] == 3
+            toggle = ""
+            if lvl == 2:
+                toggle = (
+                    f'<button type="button" class="toc-sec-toggle" data-sec="{sec_id}" aria-expanded="true" '
+                    f'title="아래 소제목 접기·펴기">▾</button>'
+                    if has_children
+                    else '<span class="toc-sec-toggle toc-sec-none"></span>'
+                )
             esc_title = html.escape(item["title"])
             toc_reading = html.escape(hanja_readings.plain_reading_string(item["title"]))
             ko_badge = '<span class="toc-ko-badge">역</span>' if item.get("translated") and lvl == 2 else ""
             toc_items.append(
-                f'<li class="toc-item lvl-{lvl}">'
+                f'<li class="toc-item lvl-{lvl}" data-sec="{sec_id}">'
+                f'{toggle}'
                 f'<a class="toc-link" href="#{item["id"]}" title="{toc_reading}">'
                 f'<span>{esc_title}{ko_badge}</span>'
                 f'<span class="toc-pnum">p.{item["page"]}</span>'

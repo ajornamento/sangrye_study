@@ -495,6 +495,18 @@ class FigureHtmlTest(unittest.TestCase):
         reveal = script.split("function revealElementSection(el) {")[1].split("\n  }")[0]
         self.assertIn("data-figs=\"hidden\"", reveal)  # 링크·목차·검색으로 숨긴 그림에 가면 목록을 다시 보임
 
+    def test_sidebar_sections_can_be_folded_at_the_second_level(self):
+        doc = self.build()
+        side = doc.split('class="toc-vol-group" data-vol-id="vol3"')[1].split('class="toc-vol-group"')[0]
+        self.assertIn('<button type="button" class="toc-sec-toggle"', side)  # 圖式·본문 대항목마다 접는 단추
+        self.assertIn('data-sec="vol3-0"', side)
+        self.assertRegex(side, r'<li class="toc-item lvl-3" data-sec="vol3-0">')
+        css = build_html.CSS_STYLES
+        self.assertIn(".toc-item.sec-closed", css)
+        script = build_html.JS_SCRIPT
+        self.assertIn("toc-sec-toggle", script)
+        self.assertIn("setSecClosed(btn, false)", script.split("// 목차 필터링")[1].split("});")[0])  # 검색하면 다시 펼쳐 보임
+
     def test_picture_without_labels_has_no_empty_list(self):
         pages = dict(FIGURE_PAGES)
         pages[127] = pages[127].replace("\n\n充耳\n", "\n")
