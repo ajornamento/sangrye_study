@@ -4,12 +4,14 @@
   python tools/build_html.py --out transcription/sarye_pyeollam.html
 """
 import argparse
+import base64
 import html
 import re
 import sys
 from pathlib import Path
 
 import build
+import figures
 import hanja_readings
 
 VOLUME_META = {
@@ -26,6 +28,8 @@ IDS_SEQ = re.compile(r"[\u2ff0-\u2ffb].{2}")
 FORM_START = re.compile(r"^(?:〈[附부]〉\s*)?【[^】]*(?:式|식)】")
 COLOPHON = re.compile(r"^四禮便覽卷之[三四五六]$")
 DEFAULT_OUT = Path(__file__).resolve().parent.parent / "transcription" / "sarye_pyeollam.html"
+FIGURES_DIR = DEFAULT_OUT.parent / "figures"
+DIRECTIONS = {"北": "북", "南": "남", "東": "동", "西": "서"}
 TRANS_META = re.compile(r"\A\s*<!--\s*vol:\s*(\S+)\s*\|\s*section:\s*(\S+)\s*-->")
 
 
@@ -264,9 +268,145 @@ def plain_heading_text(raw):
     return s
 
 
-def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None):
-    """권 하나의 본문 HTML과 목차 항목 리스트를 생성한다."""
+def image_tag(name, figures_dir, alt):
+    path = figures_dir / name
+    if not path.is_file():
+        raise ValueError(f"그림 이미지 파일이 없음: {name}")
+    data = base64.b64encode(path.read_bytes()).decode()
+    return f'<img class="fig-img" src="data:image/png;base64,{data}" alt="{html.escape(alt)}" loading="lazy">'
+
+
+def compass_note(value):
+    """'上北右東' -> '위가 북(北), 오른쪽이 동(東)'."""
+    m = re.fullmatch(r"上([北南東西])右([北南東西])", value)
+    if not m:
+        raise ValueError(f"방위 표기를 읽을 수 없음: {value}")
+    up, right = m.groups()
+    return f"위가 {DIRECTIONS[up]}({up}), 오른쪽이 {DIRECTIONS[right]}({right})"
+
+
+def build_figures_html(vol_key, chapter, page_meta, page_notes, translations, figures_dir, body_ids):
+    """권 맨 앞의 圖式 장 HTML 과 목차 항목을 만든다. body_ids 는 {본문 제목: 요소 id}."""
+    if chapter.heading is None and not chapter.figures and chapter.colophon is None:
+        return [], []
+    vol_id = VOLUME_META[vol_key]["id"]
+    ko_queue = list(translations.get((vol_key, "圖式"), []))
+    translated = bool(ko_queue)
+    stack, ko_stack, shown = [], [], set()
+    parts, toc = [], []
+
+    def page_marks(numbers):
+        """아직 표시하지 않은 쪽의 번호 배지."""
+        tokens = ""
+        for n in numbers:
+            if n not in shown:
+                shown.add(n)
+                tokens += f"\x00PAGE:{n}:{page_meta[n][0]}\x01"
+        return render_inline(tokens, stack, page_notes, [numbers[0]])
+
+    def render(block, with_marks=""):
+        """원문 HTML 과 번역 HTML(없으면 빈 문자열)."""
+        text = re.sub(r"^#{2,3}\s+", "", block.text)
+        ori = with_marks + render_inline(text, stack, page_notes, [block.page])
+        if not translated:
+            return ori.replace("\n", "<br>"), ""
+        if not ko_queue:
+            raise ValueError(f"{vol_key} (圖式): 번역 블록이 부족함 ({block.text[:30]})")
+        ko_text = re.sub(r"^#{2,3}\s+", "", ko_queue.pop(0))
+        ko = render_inline(ko_text, ko_stack, {}, [block.page], with_ruby=False)
+        return ori.replace("\n", "<br>"), ko.replace("\n", "<br>")
+
+    def heading(tag, cls, element_id, block, level):
+        ori, ko = render(block, page_marks([block.page]))
+        ko_html = f'<span class="ko-heading">{ko}</span>' if ko else ""
+        has_ko = " has-ko" if ko else ""
+        title = re.sub(r"^#{2,3}\s+", "", block.text)
+        toc.append({"level": level, "id": element_id, "title": title, "page": block.page, "translated": bool(ko)})
+        parts.append(
+            f'<{tag} class="{cls}{has_ko}" id="{element_id}"><span class="ori-heading">{ori}</span>{ko_html}</{tag}>'
+        )
+
+    def cell(block, style="", extra=""):
+        ori, ko = render(block)
+        ko_html = f'<p class="fig-text ko-block">{ko}</p>' if ko else ""
+        has_ko = " has-ko" if ko else ""
+        return f'<div class="fig-cell{extra}{has_ko}"{style}><p class="fig-text ori-block">{ori}</p>{ko_html}</div>'
+
+    if chapter.heading:
+        heading("h2", "sec-h2", f"{vol_id}-fig", chapter.heading, 2)
+
+    for number, fig in enumerate(chapter.figures, 1):
+        title = re.sub(r"^###\s+", "", fig.title.text)
+        heading("h3", "sec-h3", f"{vol_id}-f{number}", fig.title, 3)
+        box = [
+            '<details class="fig-fold" open><summary class="fig-fold-bar"></summary>'
+            f'<div class="fig-box fig-kind-{fig.kind}">'
+        ]
+        marks = page_marks(fig.pages)
+        links = []
+        for name in fig.related:
+            if name not in body_ids:
+                raise ValueError(f"{vol_key} ({title}): 관련 본문 제목이 없음: {name}")
+            links.append(f'<a class="page-jump-link" href="#{body_ids[name]}">{html.escape(name)}</a>')
+        meta = [marks] if marks else []
+        if links:
+            meta.append("본문: " + " · ".join(links))
+        if fig.compass:
+            meta.append(f'<span class="fig-compass">{compass_note(fig.compass)}</span>')
+        if meta:
+            box.append(f'<div class="fig-meta">{" ".join(meta)}</div>')
+        images = "".join(image_tag(name, figures_dir, f"{title} 원본") for name in fig.images)
+
+        if fig.kind == "배치":
+            columns = max((sum(b.col) - 1 for b in fig.labels), default=1)
+            box.append(
+                f'<div class="fig-scroll"><div class="fig-grid" '
+                f'style="grid-template-columns: repeat({columns}, minmax(var(--fig-col), 1fr))">'
+            )
+            box += [f'<div class="fig-line fig-line-{kind}" style="grid-row: {row}"></div>' for kind, row in fig.lines]
+            for b in fig.labels:
+                style = (
+                    f' style="grid-row: {b.row[0]} / span {b.row[1]}; '
+                    f'grid-column: {b.col[0]} / span {b.col[1]}"'
+                )
+                box.append(cell(b, style, f" frame-{b.frame}" if b.frame else ""))
+            box.append("</div></div>")
+            box.append(
+                f'<details class="fig-source"><summary>원본 지면 보기</summary>'
+                f'<div class="fig-images">{images}</div></details>'
+            )
+        else:
+            box.append(f'<div class="fig-picture"><div class="fig-images">{images}</div>')
+            if fig.labels:
+                box.append('<div class="fig-list">' + "".join(cell(b) for b in fig.labels) + "</div>")
+            box.append("</div>")
+        box.append("</div></details>")
+        parts.append("".join(box))
+
+    if chapter.colophon:
+        block = chapter.colophon
+        inner = render_inline(block.text, stack, page_notes, [block.page])
+        parts.append(f'<p class="vol-colophon">{page_marks([block.page])}{inner}</p>')
+
+    if ko_queue:
+        raise ValueError(f"{vol_key} (圖式): 번역 블록이 {len(ko_queue)}개 남음: {ko_queue[0][:30]}")
+    if stack or ko_stack:
+        raise ValueError(f"{vol_key} (圖式): 괄호 미닫힘: {stack or ko_stack}")
+    return parts, toc
+
+
+def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, figures_dir=FIGURES_DIR):
+    """권 하나의 본문 HTML과 목차 항목 리스트를 생성한다. 圖式 장은 맨 앞에 둔다."""
     translations = translations or {}
+    first, last = build.VOLUMES[vol_key]["figures"]
+    chapter = figures.parse(pages, [n for n in range(first, last + 1) if n in pages])
+    figure_links = {}  # {본문 제목: [(그림 id, 그림 제목)]}
+    for number, fig in enumerate(chapter.figures, 1):
+        for name in fig.related:
+            figure_links.setdefault(name, []).append(
+                (f'{VOLUME_META[vol_key]["id"]}-f{number}', re.sub(r"^###\s+", "", fig.title.text))
+            )
+    body_ids = {}
     vol = build.VOLUMES[vol_key]
     meta = VOLUME_META[vol_key]
     start, end = vol["body"]
@@ -320,6 +460,16 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None):
         if m:
             return int(m.group(1))
         return current_page_ref[0]
+
+    def link_figures(title, element_id):
+        """본문 제목의 id 를 적어 두고, 관련 그림이 있으면 제목 아래에 링크를 단다."""
+        body_ids.setdefault(title, element_id)
+        links = figure_links.get(title)
+        if links and body_ids[title] == element_id:
+            anchors = " · ".join(
+                f'<a class="page-jump-link" href="#{fig_id}">{html.escape(name)}</a>' for fig_id, name in links
+            )
+            html_parts.append(f'<p class="fig-links">관련 그림: {anchors}</p>')
 
     while idx < n_blocks:
         raw = blocks[idx]
@@ -379,6 +529,7 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None):
             html_parts.append(
                 f'<h2 class="sec-h2{b_cls}" id="{sec_id}"><span class="ori-heading">{h_html}</span>{ko_html}</h2>'
             )
+            link_figures(toc_title, sec_id)
             idx += 1
             continue
 
@@ -405,6 +556,7 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None):
             html_parts.append(
                 f'<h3 class="{h3_cls}" id="{sec_id}"><span class="ori-heading">{h_html}</span>{ko_html}</h3>'
             )
+            link_figures(toc_title, sec_id)
             idx += 1
             continue
 
@@ -577,7 +729,11 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None):
         raise ValueError(f"{vol_key}: 번역 괄호 미닫힘: {ko_stack}")
 
     html_parts.append("</section>")
-    return "\n".join(defer_ruby(part) for part in html_parts), toc
+    figure_parts, figure_toc = build_figures_html(
+        vol_key, chapter, page_meta, page_notes, translations, figures_dir, body_ids
+    )
+    html_parts[1:1] = figure_parts
+    return "\n".join(defer_ruby(part) for part in html_parts), figure_toc + toc
 
 
 CSS_STYLES = """
@@ -1211,6 +1367,103 @@ body.core-only .standalone-note-para {
   display: none;
 }
 
+/* 圖式: 배치도(격자)와 원본 그림 */
+.fig-fold { margin: 0.5rem 0 1.8rem; }
+.fig-fold-bar {
+  cursor: pointer;
+  list-style: none;
+  font-family: "Pretendard", "Malgun Gothic", sans-serif;
+  font-size: 0.82em;
+  font-weight: 600;
+  color: var(--accent);
+  user-select: none;
+}
+.fig-fold-bar::-webkit-details-marker { display: none; }
+.fig-fold-bar::after { content: "▸ 그림 펼치기"; }
+.fig-fold[open] > .fig-fold-bar::after { content: "▾ 그림 접기"; }
+.fig-box { margin-top: 0.5rem; }
+.fig-links, .fig-meta {
+  font-family: "Pretendard", "Malgun Gothic", sans-serif;
+  font-size: 0.82em;
+  color: var(--ink-muted);
+}
+.fig-links { margin: 0.3rem 0 0.8rem; }
+.fig-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 0.7rem; margin-bottom: 0.5rem; }
+.fig-scroll { overflow-x: auto; direction: rtl; }
+
+/* 열1이 오른쪽이 되도록 격자만 오른쪽에서 왼쪽으로 놓는다 */
+.fig-grid {
+  --fig-col: 3.2em;
+  display: grid;
+  direction: rtl;
+  align-items: stretch;
+  gap: 2px;
+  font-size: 0.86em;
+  padding: 0.6rem;
+  border: 2px solid var(--border-strong);
+  background: var(--bg-paper);
+}
+
+.fig-grid > .fig-cell {
+  direction: ltr;
+  position: relative;
+  z-index: 1;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  text-align: center;
+}
+
+.fig-grid .fig-text { margin: 0; text-align: center; }
+.fig-grid > .frame-네모 > .ori-block {
+  border: 1.5px solid var(--ink-main);
+  background: var(--bg-paper);
+  padding: 0 0.35em;
+}
+.fig-grid > .frame-칸 { border: 1px solid var(--border-strong); padding: 0.15rem; }
+
+.fig-line { grid-column: 1 / -1; align-self: center; height: 0; }
+.fig-line-벽 { border-top: 2px solid var(--ink-main); }
+.fig-line-휘장 {
+  height: 12px;
+  background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='48' height='12'%3E%3Cpath d='M0 3 Q24 15 48 3' fill='none' stroke='%23888' stroke-width='2'/%3E%3C/svg%3E") repeat-x;
+}
+
+.fig-box .layer-note { display: block; line-height: 1.7; }
+
+.fig-picture { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 1rem; }
+.fig-picture > .fig-images { flex: 1 1 12rem; }
+.fig-picture .fig-img { max-height: 34rem; }
+.fig-picture > .fig-list { flex: 1 1 16rem; }
+.fig-list > .fig-cell { padding: 0.25rem 0; border-bottom: 1px dotted var(--border); }
+.fig-list .fig-text { margin: 0; }
+.fig-list .layer-note { display: inline; }
+
+.fig-images { display: flex; flex-direction: row-reverse; justify-content: center; gap: 0.4rem; }
+.fig-img { max-width: 100%; height: auto; min-width: 0; background: #fff; border: 1px solid var(--border); }
+.fig-source { margin-top: 0.5rem; }
+.fig-source > summary {
+  cursor: pointer;
+  font-family: "Pretendard", "Malgun Gothic", sans-serif;
+  font-size: 0.82em;
+  color: var(--accent);
+  margin-bottom: 0.4rem;
+}
+
+.fig-cell .ko-block {
+  margin: 0.1rem 0 0;
+  padding: 0;
+  background: none;
+  border: none;
+  font-size: 0.8em;
+  line-height: 1.5;
+  color: var(--ink-supp);
+}
+.fig-grid .ko-block { text-align: center; word-break: keep-all; }
+
+body.core-only .fig-box .layer-note { display: block; }
+
 /* 원문·번역 대역 스타일 및 보기 모드 */
 .ko-heading {
   display: block;
@@ -1357,7 +1610,8 @@ body:not([data-ruby="off"]) p.ref-para,
 body:not([data-ruby="off"]) .jegu-body > .ori-block,
 body:not([data-ruby="off"]) .jegu-body:not(.has-ko),
 body:not([data-ruby="off"]) .form-line.ori-block,
-body:not([data-ruby="off"]) .form-body > p.form-line {
+body:not([data-ruby="off"]) .form-body > p.form-line,
+body:not([data-ruby="off"]) .fig-text.ori-block {
   line-height: 2.3;
 }
 
@@ -1470,6 +1724,10 @@ mark.search-hit.current-hit {
   }
   .volume-section.hidden-vol { display: block !important; }
   .volume-section:not(.guide-section) > :not(h2, h3, header) { content-visibility: visible; }
+  .fig-scroll { overflow: visible; }
+  .fig-grid { --fig-col: 0px; font-size: 0.72em; }
+  .fig-box { break-inside: avoid; }
+  .fig-fold-bar { display: none; }
 }
 """
 
@@ -1534,8 +1792,16 @@ JS_SCRIPT = r"""
     if (frames > 0) requestAnimationFrame(() => jumpTo(el, frames - 1));
   }
 
+  // 접힌 그림 안이나 접힌 그림의 제목으로 갈 때는 그림을 편다
+  function openFolds(el) {
+    for (let d = el.closest('details'); d; d = d.parentElement.closest('details')) d.open = true;
+    const next = el.nextElementSibling;
+    if (next && next.matches('details.fig-fold')) next.open = true;
+  }
+
   // 목차 링크 클릭 시 숨겨진 권이면 자동 표시
   function revealElementSection(el) {
+    openFolds(el);
     const sec = el.closest('.volume-section');
     if (sec && sec.classList.contains('hidden-vol')) {
       setActiveVol(sec.id === 'guide' ? 'guide' : 'all');
@@ -1794,7 +2060,7 @@ JS_SCRIPT = r"""
 
   function highlightTextNodes(root, query) {
     const blocks = root.querySelectorAll(
-      '.vol-title, .vol-subtitle, .ori-heading, .ko-heading, .body-para, .ori-subpara, .ko-subpara, p.ref-para, .jegu-head > span, .jegu-head:not(.has-ko), .jegu-body > div, .jegu-body:not(.has-ko), .form-head > span, .form-head:not(.has-ko), .form-line, .vol-colophon'
+      '.fig-text, .vol-title, .vol-subtitle, .ori-heading, .ko-heading, .body-para, .ori-subpara, .ko-subpara, p.ref-para, .jegu-head > span, .jegu-head:not(.has-ko), .jegu-body > div, .jegu-body:not(.has-ko), .form-head > span, .form-head:not(.has-ko), .form-line, .vol-colophon'
     );
     const isHangulQuery = /^[\uac00-\ud7a3]+$/.test(query);
 
@@ -1957,12 +2223,23 @@ JS_SCRIPT = r"""
   // 인쇄할 때는 모든 본문에 루비를 만들고, 끝나면 화면 근처만 남긴다
   window.addEventListener('beforeprint', () => { if (body.dataset.ruby !== 'off') rubyUnits.forEach(hydrate); });
   window.addEventListener('afterprint', syncRuby);
+
+  // 접어 둔 그림도 인쇄하고, 끝나면 다시 접는다
+  let foldedForPrint = [];
+  window.addEventListener('beforeprint', () => {
+    foldedForPrint = Array.from(document.querySelectorAll('details.fig-fold:not([open])'));
+    foldedForPrint.forEach(d => d.open = true);
+  });
+  window.addEventListener('afterprint', () => foldedForPrint.forEach(d => d.open = false));
 })();
 """
 
 
 def build_guide_section(pages, page_notes):
     """범례(凡例) 및 교감·확인 필요 목록 섹션 HTML을 만든다."""
+    figure_ranges = [v["figures"] for v in build.VOLUMES.values()]
+    figure_total = sum(last - first + 1 for first, last in figure_ranges)
+    figure_done = sum(1 for n in pages for first, last in figure_ranges if first <= n <= last)
     uncertain_rows = []
     for n, context in build.uncertain(pages):
         notes = " / ".join(page_notes.get(n, []))
@@ -1999,7 +2276,7 @@ def build_guide_section(pages, page_notes):
   </header>
 
   <h2 class="sec-h2">1. 판본 및 수록 범위</h2>
-  <p>저본은 『사례편람(四禮便覽)』 영인 PDF이며, 권3·권4는 한국학중앙연구원 장서각 소장본(K1-55)을 대조본으로 삼아 판독을 보완하였다. 도식(圖式) 30쪽을 제외한 상례 본문 전체 312쪽을 수록하였다.</p>
+  <p>저본은 『사례편람(四禮便覽)』 영인 PDF이며, 권3·권4는 한국학중앙연구원 장서각 소장본(K1-55)을 대조본으로 삼아 판독을 보완하였다. 상례 본문 전체 312쪽과 각 권 앞의 도식(圖式) {figure_total}쪽 가운데 {figure_done}쪽을 수록하였다. 도식의 배치도는 지면의 위치를 따라 다시 짜고, 의복·기물 그림은 원본 지면을 잘라 실었다. 그림의 크기는 실제 치수가 아니다.</p>
   <table class="guide-table">
     <thead>
       <tr><th>권차</th><th>편명</th><th>내용</th><th>본문 쪽수 (PDF)</th></tr>
@@ -2052,7 +2329,7 @@ def build_guide_section(pages, page_notes):
 """
 
 
-def generate_html_document(pages, translations=None):
+def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
     """pages {쪽번호: 원문텍스트} 전체로부터 완성된 단일 HTML 문자열을 생성한다."""
     if translations is None:
         trans_dir = Path(__file__).resolve().parent.parent / "translation"
@@ -2071,7 +2348,9 @@ def generate_html_document(pages, translations=None):
 
     for vol_key in ("권3", "권4", "권5", "권6"):
         meta = VOLUME_META[vol_key]
-        sec_html, toc = build_volume_html(vol_key, pages, page_meta, page_notes, translations=translations)
+        sec_html, toc = build_volume_html(
+            vol_key, pages, page_meta, page_notes, translations=translations, figures_dir=figures_dir
+        )
         vol_sections_html.append(sec_html)
 
         toc_items = []
@@ -2181,6 +2460,7 @@ def main():
     for vol in build.VOLUMES.values():
         start, end = vol["body"]
         errors += build.check(pages, start, end, final=True)
+        errors += build.check(pages, *vol["figures"])
     if errors:
         for e in errors:
             print("오류:", e, file=sys.stderr)
@@ -2189,7 +2469,8 @@ def main():
     doc_html = generate_html_document(pages)
     args.out.parent.mkdir(parents=True, exist_ok=True)
     args.out.write_text(doc_html, encoding="utf-8")
-    print(f"HTML 생성 완료: {args.out} ({len(doc_html):,}자, 본문 {len(pages)}쪽)")
+    body = sum(1 for n in pages for v in build.VOLUMES.values() if v["body"][0] <= n <= v["body"][1])
+    print(f"HTML 생성 완료: {args.out} ({len(doc_html):,}자, 본문 {body}쪽, 圖式 {len(pages) - body}쪽)")
 
 
 if __name__ == "__main__":

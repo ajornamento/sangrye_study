@@ -24,9 +24,16 @@
   - 원문의 판식 기호 `｛ ｝`(타서 보충), `〈 〉`(세주), `> 〈 〉`(선유설·안설), `〔 〕`(출전·품계·이두 속칭), `【 】`(제구·서식 표제·물품명)를 국역문에서도 동일하게 사용하고 여닫는 괄호 수를 정확히 맞춘다.
   - 원전의 오각·의심 자형(`[?]`)은 원문 파일을 임의로 고치지 않고 그대로 두되, 국역문에서 문맥상 바른 글자를 괄호로 병기해 설명한다.
 
-## 3. 빌드 및 테스트 검증
+## 3. 圖式(도식) 규칙
 
-- 전사 파일(`transcription/pages/p*.md`) 변경 시: `python tools/build.py` 실행.
+- 대상: PDF p.126–131, 194–209, 294–299, 366–367. 형식은 `transcription/전사규칙.md`의 圖式 절을 따른다.
+- 배치도·복제표는 `<!-- 도: 배치 -->`와 `<!-- 자리: 행N 열N -->`(열1이 오른쪽)로 다시 짜고, 의복·기물은 `<!-- 도: 그림 -->`으로 `transcription/figures/`의 원본 이미지를 싣는다.
+- 국역은 `translation/권{N}_00_도식.md`(`section: 圖式`)에 원문 블록과 1:1로 둔다.
+- `관련:`에 적는 본문 제목은 같은 권의 `##`/`###` 제목과 글자까지 같아야 빌드된다.
+
+## 4. 빌드 및 테스트 검증
+
+- 전사 파일(`transcription/pages/p*.md`) 변경 시: `python tools/build.py` 실행. 원본 이미지나 자리 주석을 바꿨으면 아래 HTML 빌드도 한다.
 - 번역(`translation/*.md`)·독음(`tools/hanja_readings.py`)·HTML 빌더(`tools/build_html.py`) 변경 시:
   1. `python tools/build_html.py`로 `transcription/sarye_pyeollam.html`을 재빌드한다.
   2. `python -m unittest discover -s tools -v`를 실행하여 블록 정렬, 괄호 균형, 독음 누락 여부, HTML 태그 중첩 테스트가 모두 통과하는지 확인한다.

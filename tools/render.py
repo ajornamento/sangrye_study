@@ -3,6 +3,8 @@
   python tools/render.py sheet <pdf> <쪽 목록> <출력폴더>    여러 쪽을 축소해 한 장에 배열
   python tools/render.py page  <pdf> <쪽 목록> <출력폴더>    쪽 전체 (긴 변 1600px)
   python tools/render.py slice <pdf> <쪽 목록> <출력폴더>    세로 조각 (오른쪽부터 _1, _2, ...)
+  python tools/render.py crop  <pdf> <쪽> <출력폴더> --name p0208_1 --box 왼,위,오른,아래
+                                                           전자본에 실을 그림 (명암 보정, 4단계)
 
 쪽 목록 예: 124-130  또는  124,200,291   (PDF 쪽 번호, 1부터)
 """
@@ -62,12 +64,28 @@ def make_pages(doc, pages, outdir, stem, long_side):
         print(path)
 
 
+def enhance(img, black, white):
+    """누런 종이는 흰색, 먹은 검은색이 되게 명암을 펴고 4단계로 줄인다."""
+    span = white - black
+    return img.point(lambda v: round(min(max(v - black, 0), span) * 3 / span) * 85)
+
+
+def crop_box(img, box):
+    left, top, right, bottom = box
+    return img.crop((int(img.width * left), int(img.height * top),
+                     int(img.width * right), int(img.height * bottom)))
+
+
+def make_crop(doc, page, outdir, name, long_side, box, black, white):
+    path = os.path.join(outdir, f"{name}.png")
+    img = enhance(crop_box(load_page(doc, page, long_side), box), black, white)
+    img.convert("P", palette=Image.Palette.ADAPTIVE, colors=4).save(path, optimize=True, bits=2)
+    print(path, img.size, os.path.getsize(path))
+
+
 def make_slices(doc, pages, outdir, stem, count, overlap, long_side, box):
     for n in pages:
-        img = load_page(doc, n, long_side)
-        left, top, right, bottom = box
-        img = img.crop((int(img.width * left), int(img.height * top),
-                        int(img.width * right), int(img.height * bottom)))
+        img = crop_box(load_page(doc, n, long_side), box)
         step = img.width / count
         pad = step * overlap
         for i in range(count):
@@ -82,7 +100,7 @@ def make_slices(doc, pages, outdir, stem, count, overlap, long_side, box):
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
-    ap.add_argument("mode", choices=["sheet", "page", "slice"])
+    ap.add_argument("mode", choices=["sheet", "page", "slice", "crop"])
     ap.add_argument("pdf")
     ap.add_argument("pages")
     ap.add_argument("outdir")
@@ -91,6 +109,8 @@ def main():
     ap.add_argument("--count", type=int, default=2, help="조각 수")
     ap.add_argument("--overlap", type=float, default=0.06, help="조각 겹침 비율")
     ap.add_argument("--box", default="0,0,1,1", help="자를 영역: 왼,위,오른,아래 (0~1)")
+    ap.add_argument("--name", help="crop 의 출력 파일 이름(확장자 제외)")
+    ap.add_argument("--levels", default="70,165", help="crop 의 검정,흰색 경계 밝기")
     args = ap.parse_args()
 
     os.makedirs(args.outdir, exist_ok=True)
@@ -104,10 +124,16 @@ def main():
         make_sheet(doc, pages, args.outdir, args.stem)
     elif args.mode == "page":
         make_pages(doc, pages, args.outdir, args.stem, args.long or 1600)
-    else:
+    elif args.mode == "slice":
         box = tuple(float(v) for v in args.box.split(","))
         make_slices(doc, pages, args.outdir, args.stem, args.count, args.overlap,
                     args.long or 2600, box)
+    else:
+        if len(pages) != 1 or not args.name:
+            sys.exit("crop 은 쪽 하나와 --name 이 필요함")
+        box = tuple(float(v) for v in args.box.split(","))
+        black, white = (int(v) for v in args.levels.split(","))
+        make_crop(doc, pages[0], args.outdir, args.name, args.long or 1700, box, black, white)
 
 
 if __name__ == "__main__":
