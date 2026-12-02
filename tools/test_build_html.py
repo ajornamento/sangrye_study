@@ -1,5 +1,4 @@
 """build_html.py 단위 테스트: python -m unittest discover -s tools"""
-import base64
 import re
 import tempfile
 import unittest
@@ -255,15 +254,7 @@ class BuildHtmlTest(unittest.TestCase):
 
     def test_default_output_file_has_english_name(self):
         out = build_html.DEFAULT_OUT
-        self.assertEqual((out.parent.name, out.name), ("transcription", "sarye_pyeollam.html"))
-
-    def test_root_index_redirects_to_the_html_output(self):
-        root = build_html.DEFAULT_OUT.parent.parent
-        target = build_html.DEFAULT_OUT.relative_to(root).as_posix()
-        index = (root / "index.html").read_text(encoding="utf-8")
-        self.assertIn(f'content="0; url={target}"', index)
-        self.assertIn(f'location.replace("{target}" + location.hash)', index)
-        self.assertIn(f'<a href="{target}">', index)
+        self.assertEqual((out.parent.name, out.name), ("transcription", "site"))
 
     def test_jumps_are_instant_and_clicked_toc_item_is_highlighted(self):
         # 문서가 커서 부드러운 스크롤은 도착까지 1초 넘게 걸린다. 모든 이동은 즉시 이동이어야 한다.
@@ -286,7 +277,7 @@ class BuildHtmlTest(unittest.TestCase):
         self.assertEqual(script.count("scrollIntoView("), 1)
         # 주변 본문은 몇 프레임 뒤에 그려지므로 여러 프레임에 걸쳐 맞춘다
         self.assertIn("if (frames > 0) requestAnimationFrame(() => jumpTo(el, frames - 1));", script)
-        self.assertEqual(script.count("jumpTo("), 5)  # 정의 1 + 재호출 1 + 사용 3
+        self.assertEqual(script.count("jumpTo("), 6)  # 정의 1 + 재호출 1 + 사용 4
 
     def test_scroll_observer_does_not_override_clicked_toc_item(self):
         script = build_html.JS_SCRIPT
@@ -381,8 +372,8 @@ class FigureHtmlTest(unittest.TestCase):
         self.assertIn("<ruby>牀<rt>상</rt></ruby><br>", volume)  # 블록 안의 줄바꿈 유지
         self.assertIn("시상<br>전", volume)
         self.assertIn("위가 북(北), 오른쪽이 동(東)", volume)
-        data = base64.b64encode(b"\x89PNG fake").decode()
-        self.assertEqual(volume.count(f"data:image/png;base64,{data}"), 2)
+        self.assertEqual(volume.count('<img class="fig-img" src="figures/'), 2)
+        self.assertNotIn("data:image", volume)
         self.assertEqual(volume.count('class="fig-grid"'), 1)  # 그림 종류는 격자를 만들지 않는다
         self.assertEqual(volume.count('class="fig-list"'), 1)
         self.assertIn("vol-colophon", volume.split("vol-header")[0])

@@ -35,6 +35,6 @@
 
 - 전사 파일(`transcription/pages/p*.md`) 변경 시: `python tools/build.py` 실행. 원본 이미지나 자리 주석을 바꿨으면 아래 HTML 빌드도 한다.
 - 번역(`translation/*.md`)·독음(`tools/hanja_readings.py`)·HTML 빌더(`tools/build_html.py`) 변경 시:
-  1. `python tools/build_html.py`로 `transcription/sarye_pyeollam.html`을 재빌드한다.
+  1. `python tools/build_html.py`로 `transcription/site/`(권별 `vol3~6.html`, `guide.html`, `app.css`, `app.js`, `search-index.json`, `figures/`)를 재빌드한다. 예전 주소용 `transcription/sarye_pyeollam.html`은 새 페이지로 넘기는 안내 파일이며 빌드가 함께 쓴다.
   2. `python -m unittest discover -s tools -v`를 실행하여 블록 정렬, 괄호 균형, 독음 누락 여부, HTML 태그 중첩 테스트가 모두 통과하는지 확인한다.
 - Windows PowerShell 5.1 환경에서 명령을 이어 실행할 때는 `&&` 대신 `; if ($LASTEXITCODE -eq 0) { ... }` 구문을 사용한다.

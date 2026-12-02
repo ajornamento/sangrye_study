@@ -88,3 +88,5 @@ p.169에서 저본의 흐린 `三`이 `二`처럼 보인 사례가 있다.
 `python tools/render.py slice document/四禮便覽.pdf <쪽> <폴더> --stem t --count 2 --long 2800 --box 0,0.08,1,0.95`
 - `_1`이 오른쪽, `_2`가 왼쪽. 한 번에 2쪽(이미지 4장)씩 읽고 바로 저장한다.
 - 주석이 빽빽해 글자가 작으면 `--count 3 --long 3000`.
+
+- 2026-12-02 전자본을 한 파일(5.2MB)에서 권별 페이지(`transcription/site/vol3~6.html`, 각 0.4~0.7MB)로 분리. 공통 `app.css`·`app.js`, 그림은 `figures/` 파일 링크, 전권 검색은 `search-index.json`(쪽 단위 평문)으로 처리. 단일 파일은 폐지하고 옛 주소는 안내 페이지로 연결.

@@ -1,12 +1,16 @@
 """전사된 쪽 파일(transcription/pages/p*.md)을 읽어 『사례편람』(상례편) 통합 HTML 정본 문서를 생성한다.
 
   python tools/build_html.py
-  python tools/build_html.py --out transcription/sarye_pyeollam.html
+  python tools/build_html.py --out transcription/site
+
+권마다 vol3.html~vol6.html, 범례 guide.html, 공통 app.css·app.js, 전권 검색 색인
+search-index.json, 그림 figures/ 를 출력 폴더에 만든다.
 """
 import argparse
-import base64
 import html
+import json
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -27,7 +31,7 @@ PAGE_TOKEN = re.compile(r"\x00PAGE:(\d+):([^\x01]*)\x01")
 IDS_SEQ = re.compile(r"[\u2ff0-\u2ffb].{2}")
 FORM_START = re.compile(r"^(?:〈[附부]〉\s*)?【[^】]*(?:式|식)】")
 COLOPHON = re.compile(r"^四禮便覽卷之[三四五六]$")
-DEFAULT_OUT = Path(__file__).resolve().parent.parent / "transcription" / "sarye_pyeollam.html"
+DEFAULT_OUT = Path(__file__).resolve().parent.parent / "transcription" / "site"
 FIGURES_DIR = DEFAULT_OUT.parent / "figures"
 DIRECTIONS = {"北": "북", "南": "남", "東": "동", "西": "서"}
 TRANS_META = re.compile(r"\A\s*<!--\s*vol:\s*(\S+)\s*\|\s*section:\s*(\S+)\s*-->")
@@ -272,8 +276,7 @@ def image_tag(name, figures_dir, alt):
     path = figures_dir / name
     if not path.is_file():
         raise ValueError(f"그림 이미지 파일이 없음: {name}")
-    data = base64.b64encode(path.read_bytes()).decode()
-    return f'<img class="fig-img" src="data:image/png;base64,{data}" alt="{html.escape(alt)}" loading="lazy">'
+    return f'<img class="fig-img" src="figures/{name}" alt="{html.escape(alt)}" loading="lazy" decoding="async">'
 
 
 def compass_note(value):
@@ -905,6 +908,27 @@ body {
 }
 
 .vol-tab:hover { border-color: var(--accent); }
+a.vol-tab { text-decoration: none; display: inline-block; }
+.search-wrap { position: relative; }
+.global-results {
+  position: absolute;
+  left: 0;
+  top: calc(100% + 6px);
+  z-index: 130;
+  width: min(34rem, 90vw);
+  max-height: 60vh;
+  overflow: auto;
+  background: var(--bg-paper);
+  color: var(--ink-main);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  box-shadow: 0 6px 22px rgba(0, 0, 0, 0.18);
+  font-size: 13px;
+}
+.global-results[hidden] { display: none; }
+.global-results .global-head { padding: 0.4rem 0.7rem; font-weight: 700; color: var(--ink-note); border-bottom: 1px solid var(--border); }
+.global-results a { display: block; padding: 0.35rem 0.7rem; color: var(--ink-main); text-decoration: none; border-bottom: 1px dashed var(--border); }
+.global-results a:hover { background: var(--accent-soft); }
 
 .vol-tab.active {
   background: var(--accent);
@@ -1781,7 +1805,7 @@ mark.search-hit.current-hit {
 JS_SCRIPT = r"""
 (function() {
   const body = document.body;
-  const volTabs = document.querySelectorAll('.vol-tab');
+  const volTabs = document.querySelectorAll('button.vol-tab');
   const volSections = document.querySelectorAll('.volume-section');
   const sidebar = document.getElementById('sidebar');
   const menuBtn = document.getElementById('menuBtn');
@@ -2177,10 +2201,56 @@ JS_SCRIPT = r"""
     searchCount.textContent = (hitIdx + 1) + ' / ' + hits.length;
   }
 
+  // 권별 페이지: 쪽 번호가 어느 파일에 있는지(빌드가 window.SARYE 에 넣어 둔다)
+  function fileOfPage(n) {
+    const ranges = (window.SARYE && window.SARYE.pageRanges) || [];
+    const r = ranges.find(x => n >= x[0] && n <= x[1]);
+    return r ? r[2] : null;
+  }
+
+  // 전권 검색: 쪽 단위 색인을 처음 필요할 때 한 번만 불러온다
+  const globalBox = document.getElementById('globalResults');
+  let indexPromise = null;
+  function loadIndex() {
+    if (!indexPromise) indexPromise = fetch('search-index.json').then(r => r.json());
+    return indexPromise;
+  }
+  const volLabels = { 'vol3.html': '卷三', 'vol4.html': '卷四', 'vol5.html': '卷五', 'vol6.html': '卷六' };
+  function runGlobalSearch(q) {
+    if (!globalBox) return;
+    if (!window.SARYE || q.length < 2 || /^p?\.?\d{3,4}$/i.test(q)) { globalBox.hidden = true; return; }
+    loadIndex().then(index => {
+      if (searchInput.value.trim() !== q) return;
+      const here = location.pathname.split('/').pop() || 'vol3.html';
+      const lower = q.toLowerCase();
+      const found = index.filter(e => e.v !== here && e.t.toLowerCase().includes(lower));
+      globalBox.replaceChildren();
+      if (!found.length) { globalBox.hidden = true; return; }
+      const head = document.createElement('div');
+      head.className = 'global-head';
+      head.textContent = '다른 권에서 ' + found.length + '쪽에 있음';
+      globalBox.appendChild(head);
+      found.slice(0, 40).forEach(e => {
+        const at = e.t.toLowerCase().indexOf(lower);
+        const snip = e.t.slice(Math.max(0, at - 12), at + q.length + 18);
+        const a = document.createElement('a');
+        a.href = e.v + '?q=' + encodeURIComponent(q) + '#p' + e.p;
+        a.textContent = volLabels[e.v] + ' p.' + e.p + '  ' + snip;
+        globalBox.appendChild(a);
+      });
+      globalBox.hidden = false;
+    }).catch(() => { globalBox.hidden = true; });
+  }
+  document.addEventListener('click', e => {
+    if (globalBox && !globalBox.hidden && !globalBox.contains(e.target) && e.target !== searchInput) globalBox.hidden = true;
+  });
+
   function runSearch() {
     const q = searchInput.value.trim();
     clearHighlights();
+    if (globalBox) globalBox.hidden = true;
     if (!q) return;
+    runGlobalSearch(q);
 
     // 쪽 번호 점프 (예: 180, p180, p.412)
     const pm = q.match(/^p?\.?(\d{3,4})$/i);
@@ -2195,7 +2265,9 @@ JS_SCRIPT = r"""
         setTimeout(() => target.classList.remove('flash-target'), 1500);
         searchCount.textContent = 'p.' + pm[1] + ' 이동';
       } else {
-        searchCount.textContent = '쪽 없음';
+        const file = fileOfPage(parseInt(pm[1], 10));
+        if (file) location.href = file + '#p' + parseInt(pm[1], 10);
+        else searchCount.textContent = '쪽 없음';
       }
       return;
     }
@@ -2270,6 +2342,22 @@ JS_SCRIPT = r"""
     foldedForPrint.forEach(d => d.open = true);
   });
   window.addEventListener('afterprint', () => foldedForPrint.forEach(d => d.open = false));
+
+  // 다른 권에서 주소(#쪽번호·#제목, ?q=검색어)로 들어왔을 때: 접힌 그림을 펴고 그 자리로 간다
+  const arrivedQuery = new URLSearchParams(location.search).get('q');
+  const arrivedTarget = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
+  if (arrivedQuery && searchInput) {
+    searchInput.value = arrivedQuery;
+    runSearch();
+    // 검색 결과 쪽으로 왔다면 그 쪽 이후의 첫 일치부터 보여 준다
+    if (arrivedTarget && hits.length) {
+      const k = hits.findIndex(h => arrivedTarget.compareDocumentPosition(h) & Node.DOCUMENT_POSITION_FOLLOWING);
+      focusHit(k < 0 ? 0 : k);
+    }
+  } else if (arrivedTarget) {
+    revealElementSection(arrivedTarget);
+    jumpTo(arrivedTarget);
+  }
 })();
 """
 
@@ -2368,8 +2456,8 @@ def build_guide_section(pages, page_notes):
 """
 
 
-def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
-    """pages {쪽번호: 원문텍스트} 전체로부터 완성된 단일 HTML 문자열을 생성한다."""
+def _prepare(pages, translations, figures_dir):
+    """권별 본문 HTML·목차와 범례 HTML 을 만든다."""
     if translations is None:
         trans_dir = Path(__file__).resolve().parent.parent / "translation"
         translations = load_translations(trans_dir)
@@ -2382,62 +2470,136 @@ def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
         if notes:
             page_notes[n] = notes
 
-    vol_sections_html = []
-    sidebar_groups_html = []
-
-    for vol_key in ("권3", "권4", "권5", "권6"):
-        meta = VOLUME_META[vol_key]
-        sec_html, toc = build_volume_html(
+    sections, tocs = {}, {}
+    for vol_key in VOLUME_META:
+        sections[vol_key], tocs[vol_key] = build_volume_html(
             vol_key, pages, page_meta, page_notes, translations=translations, figures_dir=figures_dir
         )
-        vol_sections_html.append(sec_html)
+    return sections, tocs, build_guide_section(pages, page_notes)
 
-        toc_items = []
-        sec_no = -1
-        for pos, item in enumerate(toc):
-            lvl = item["level"]
-            if lvl == 2:
-                sec_no += 1
-            sec_id = f'{meta["id"]}-{max(sec_no, 0)}'
-            has_children = lvl == 2 and pos + 1 < len(toc) and toc[pos + 1]["level"] == 3
-            toggle = ""
-            if lvl == 2:
-                toggle = (
-                    f'<button type="button" class="toc-sec-toggle" data-sec="{sec_id}" aria-expanded="true" '
-                    f'title="아래 소제목 접기·펴기">▾</button>'
-                    if has_children
-                    else '<span class="toc-sec-toggle toc-sec-none"></span>'
-                )
-            esc_title = html.escape(item["title"])
-            toc_reading = html.escape(hanja_readings.plain_reading_string(item["title"]))
-            ko_badge = '<span class="toc-ko-badge">역</span>' if item.get("translated") and lvl == 2 else ""
-            toc_items.append(
-                f'<li class="toc-item lvl-{lvl}" data-sec="{sec_id}">'
-                f'{toggle}'
-                f'<a class="toc-link" href="#{item["id"]}" title="{toc_reading}">'
-                f'<span>{esc_title}{ko_badge}</span>'
-                f'<span class="toc-pnum">p.{item["page"]}</span>'
-                f'</a></li>'
+
+def _sidebar_group(vol_key, toc, prefix="", collapsed=False):
+    """왼쪽 목차의 한 권 묶음. prefix 는 다른 권 파일로 갈 때 붙이는 파일 이름이다."""
+    meta = VOLUME_META[vol_key]
+    toc_items = []
+    sec_no = -1
+    for pos, item in enumerate(toc):
+        lvl = item["level"]
+        if lvl == 2:
+            sec_no += 1
+        sec_id = f'{meta["id"]}-{max(sec_no, 0)}'
+        has_children = lvl == 2 and pos + 1 < len(toc) and toc[pos + 1]["level"] == 3
+        toggle = ""
+        if lvl == 2:
+            toggle = (
+                f'<button type="button" class="toc-sec-toggle" data-sec="{sec_id}" aria-expanded="true" '
+                f'title="아래 소제목 접기·펴기">▾</button>'
+                if has_children
+                else '<span class="toc-sec-toggle toc-sec-none"></span>'
             )
-        sidebar_groups_html.append(
-            f'<div class="toc-vol-group" data-vol-id="{meta["id"]}">'
-            f'<button type="button" class="toc-vol-head">'
-            f'<span>{meta["short"]} ({meta["sub"]})</span>'
-            f'<span>▾</span>'
-            f'</button>'
-            f'<ul class="toc-vol-list">{"".join(toc_items)}</ul>'
-            f'</div>'
+        esc_title = html.escape(item["title"])
+        toc_reading = html.escape(hanja_readings.plain_reading_string(item["title"]))
+        ko_badge = '<span class="toc-ko-badge">역</span>' if item.get("translated") and lvl == 2 else ""
+        toc_items.append(
+            f'<li class="toc-item lvl-{lvl}" data-sec="{sec_id}">'
+            f'{toggle}'
+            f'<a class="toc-link" href="{prefix}#{item["id"]}" title="{toc_reading}">'
+            f'<span>{esc_title}{ko_badge}</span>'
+            f'<span class="toc-pnum">p.{item["page"]}</span>'
+            f'</a></li>'
         )
+    state = " collapsed" if collapsed else ""
+    return (
+        f'<div class="toc-vol-group{state}" data-vol-id="{meta["id"]}">'
+        f'<button type="button" class="toc-vol-head">'
+        f'<span>{meta["short"]} ({meta["sub"]})</span>'
+        f'<span>▾</span>'
+        f'</button>'
+        f'<ul class="toc-vol-list">{"".join(toc_items)}</ul>'
+        f'</div>'
+    )
 
-    guide_html = build_guide_section(pages, page_notes)
+
+def _page_ranges():
+    """[[첫 쪽, 끝 쪽, 파일]] - 圖式와 본문 쪽이 각각 어느 권 파일에 있는지."""
+    ranges = []
+    for vol_key, vol in build.VOLUMES.items():
+        file = f'{VOLUME_META[vol_key]["id"]}.html'
+        for first, last in (vol["figures"], vol["body"]):
+            ranges.append([first, last, file])
+    return sorted(ranges)
+
+
+def _file_of_page(n):
+    for first, last, file in _page_ranges():
+        if first <= n <= last:
+            return file
+    return None
+
+
+def _tabs_html(current):
+    if current == "all":
+        buttons = ['<button type="button" class="vol-tab active" data-target="all">전체</button>']
+        for meta in VOLUME_META.values():
+            buttons.append(
+                f'<button type="button" class="vol-tab" data-target="{meta["id"]}">{meta["short"]} {meta["sub"]}</button>'
+            )
+        buttons.append('<button type="button" class="vol-tab" data-target="guide">범례·교감</button>')
+        return "\n      ".join(buttons)
+    links = []
+    for meta in VOLUME_META.values():
+        active = " active" if meta["id"] == current else ""
+        links.append(f'<a class="vol-tab{active}" href="{meta["id"]}.html">{meta["short"]} {meta["sub"]}</a>')
+    active = " active" if current == "guide" else ""
+    links.append(f'<a class="vol-tab{active}" href="guide.html">범례·교감</a>')
+    return "\n      ".join(links)
+
+
+def _render_document(sections, tocs, guide_html, current):
+    """current: 'all'(권 전체를 한 문서로), 'vol3'~'vol6', 'guide'(권별 페이지)."""
+    paged = current != "all"
+    groups = []
+    for vol_key, meta in VOLUME_META.items():
+        if paged:
+            here = meta["id"] == current
+            groups.append(_sidebar_group(vol_key, tocs[vol_key], "" if here else f'{meta["id"]}.html', not here))
+        else:
+            groups.append(_sidebar_group(vol_key, tocs[vol_key]))
+
+    if not paged:
+        body_html = "".join(sections.values()) + guide_html
+    elif current == "guide":
+        guide = guide_html.replace("guide-section hidden-vol", "guide-section", 1)
+        body_html = re.sub(
+            r'href="#p(\d+)"', lambda m: f'href="{_file_of_page(int(m.group(1))) or ""}#p{m.group(1)}"', guide
+        )
+    else:
+        body_html = next(sections[k] for k, m in VOLUME_META.items() if m["id"] == current)
+
+    if paged:
+        title = "범례·교감" if current == "guide" else next(
+            f'{m["short"]} {m["sub"]}' for m in VOLUME_META.values() if m["id"] == current
+        )
+        title = f"{title} - 四禮便覽 (사례편람 상례편)"
+        head_assets = '<link rel="stylesheet" href="app.css">'
+        config = json.dumps({"pageRanges": _page_ranges()}, ensure_ascii=False, separators=(",", ":"))
+        tail_script = f'<script>window.SARYE={config};</script>\n  <script src="app.js"></script>'
+        search_box = (
+            '<div class="global-results" id="globalResults" hidden></div>'
+        )
+    else:
+        title = "四禮便覽 (사례편람 상례편 권3~권6)"
+        head_assets = f"<style>{CSS_STYLES}</style>"
+        tail_script = f"<script>{JS_SCRIPT}</script>"
+        search_box = ""
 
     return f"""<!DOCTYPE html>
 <html lang="ko">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>四禮便覽 (사례편람 상례편 권3~권6)</title>
-  <style>{CSS_STYLES}</style>
+  <title>{title}</title>
+  {head_assets}
 </head>
 <body class="jegu-split hide-brackets" data-theme="hanji" data-ruby="on">
   <header class="topbar">
@@ -2449,12 +2611,7 @@ def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
     </div>
 
     <nav class="vol-tabs" aria-label="권 선택">
-      <button type="button" class="vol-tab active" data-target="all">전체</button>
-      <button type="button" class="vol-tab" data-target="vol3">卷三 喪禮一</button>
-      <button type="button" class="vol-tab" data-target="vol4">卷四 喪禮二</button>
-      <button type="button" class="vol-tab" data-target="vol5">卷五 喪禮三</button>
-      <button type="button" class="vol-tab" data-target="vol6">卷六 喪禮四</button>
-      <button type="button" class="vol-tab" data-target="guide">범례·교감</button>
+      {_tabs_html(current)}
     </nav>
 
     <div class="toolbar-controls">
@@ -2463,6 +2620,7 @@ def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
         <span class="search-count" id="searchCount"></span>
         <button type="button" class="icon-btn" id="prevHitBtn" title="이전 검색 결과">▲</button>
         <button type="button" class="icon-btn" id="nextHitBtn" title="다음 검색 결과">▼</button>
+        {search_box}
       </div>
       <label class="tb-field" title="한자 위에 한글 독음을 보여 주는 방식">한자음
         <select id="selRuby">
@@ -2498,27 +2656,108 @@ def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
   <div class="layout">
     <aside class="sidebar" id="sidebar">
       <input type="search" class="toc-filter" id="tocFilter" placeholder="목차 항목 필터...">
-      {"".join(sidebar_groups_html)}
+      {"".join(groups)}
     </aside>
 
     <main class="reader-main">
       <article class="paper-sheet">
-        {"".join(vol_sections_html)}
-        {guide_html}
+        {body_html}
       </article>
     </main>
   </div>
 
-  <script>{JS_SCRIPT}</script>
+  {tail_script}
 </body>
 </html>
 """
 
 
+def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
+    """pages {쪽번호: 원문텍스트} 전체로부터 권 전체를 한 문서에 담은 HTML 문자열을 생성한다(권별 배포의 기준 형태)."""
+    sections, tocs, guide_html = _prepare(pages, translations, figures_dir)
+    return _render_document(sections, tocs, guide_html, "all")
+
+
+PAGE_MARK_SPAN = re.compile(r'<span class="page-mark[^"]*" id="p(\d+)".*?</span>', re.S)
+
+
+def _search_index(vol_file, section_html):
+    """권 HTML 에서 쪽마다 평문(원문+국역)을 뽑아 전권 검색 색인 항목으로 만든다."""
+    marks = list(PAGE_MARK_SPAN.finditer(section_html))
+    entries = []
+    for k, m in enumerate(marks):
+        end = marks[k + 1].start() if k + 1 < len(marks) else len(section_html)
+        chunk = re.sub(r"<rt>.*?</rt>", "", section_html[m.end():end], flags=re.S)
+        chunk = re.sub(r"<[^>]+>", " ", chunk)
+        text = re.sub(r"\s+", " ", html.unescape(chunk)).strip().replace("<", "〈").replace(">", "〉")
+        entries.append({"p": int(m.group(1)), "v": vol_file, "t": text})
+    return entries
+
+
+def generate_site(pages, translations=None, figures_dir=FIGURES_DIR):
+    """권별 HTML 페이지와 공통 에셋·전권 검색 색인을 {파일 이름: 내용} 으로 만든다."""
+    sections, tocs, guide_html = _prepare(pages, translations, figures_dir)
+    files = {}
+    index = []
+    for vol_key, meta in VOLUME_META.items():
+        name = f'{meta["id"]}.html'
+        files[name] = _render_document(sections, tocs, guide_html, meta["id"])
+        index += _search_index(name, sections[vol_key])
+    files["guide.html"] = _render_document(sections, tocs, guide_html, "guide")
+    files["app.css"] = CSS_STYLES
+    files["app.js"] = JS_SCRIPT
+    index.sort(key=lambda e: e["p"])
+    files["search-index.json"] = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
+    return files
+
+
+def _redirect_page(target_dir):
+    """예전 주소(…/sarye_pyeollam.html#…)로 온 사람을 새 권별 페이지로 보낸다."""
+    ranges = json.dumps(_page_ranges(), separators=(",", ":"))
+    return f"""<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>사례편람(四禮便覽) 상례편 전자본</title>
+<script>
+(function () {{
+  var dir = "{target_dir}/", file = "vol3.html", h = location.hash, m;
+  if ((m = h.match(/^#vol(\\d)/))) file = "vol" + m[1] + ".html";
+  else if ((m = h.match(/^#p(\\d+)/))) {{
+    var n = +m[1], r = {ranges}.find(function (x) {{ return n >= x[0] && n <= x[1]; }});
+    if (r) file = r[2];
+  }}
+  location.replace(dir + file + location.hash);
+}})();
+</script>
+<meta http-equiv="refresh" content="0; url={target_dir}/vol3.html">
+</head>
+<body>
+<p><a href="{target_dir}/vol3.html">사례편람 상례편 전자본 열기</a></p>
+</body>
+</html>
+"""
+
+
+def write_site(pages, out_dir, translations=None, figures_dir=FIGURES_DIR):
+    """권별 페이지를 out_dir 에 쓰고, 그림을 figures/ 로 복사하고, 예전 주소용 안내 페이지를 옆에 둔다."""
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    files = generate_site(pages, translations, figures_dir)
+    for name, content in files.items():
+        (out_dir / name).write_text(content, encoding="utf-8")
+    target = out_dir / "figures"
+    target.mkdir(exist_ok=True)
+    for image in Path(figures_dir).glob("*.png"):
+        shutil.copyfile(image, target / image.name)
+    (out_dir.parent / "sarye_pyeollam.html").write_text(_redirect_page(out_dir.name), encoding="utf-8")
+    return files
+
+
 def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser(description="사례편람 전사본 HTML 문서 생성기")
-    ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="출력 HTML 파일 경로")
+    ap.add_argument("--out", type=Path, default=DEFAULT_OUT, help="출력 폴더(권별 HTML·app.css·app.js·색인·그림)")
     args = ap.parse_args()
 
     root = Path(__file__).resolve().parent.parent / "transcription"
@@ -2537,11 +2776,10 @@ def main():
             print("오류:", e, file=sys.stderr)
         sys.exit(1)
 
-    doc_html = generate_html_document(pages)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(doc_html, encoding="utf-8")
+    files = write_site(pages, args.out)
     body = sum(1 for n in pages for v in build.VOLUMES.values() if v["body"][0] <= n <= v["body"][1])
-    print(f"HTML 생성 완료: {args.out} ({len(doc_html):,}자, 본문 {body}쪽, 圖式 {len(pages) - body}쪽)")
+    sizes = ", ".join(f"{name} {len(text.encode()) / 1e6:.2f}MB" for name, text in files.items() if name.endswith((".html", ".json")))
+    print(f"HTML 생성 완료: {args.out} (본문 {body}쪽, 圖式 {len(pages) - body}쪽)\n  {sizes}")
 
 
 if __name__ == "__main__":
