@@ -451,8 +451,10 @@ class FigureHtmlTest(unittest.TestCase):
     def test_view_settings_panel_lists_every_option_in_selects_and_checkboxes(self):
         import re
         doc = self.build()
-        self.assertIn('id="btnView"', doc)
-        panel = doc.split('id="viewPanel"')[1].split("</header>")[0]
+        # 패널에 감추지 않고 메인 화면의 도구줄에 그대로 둔다
+        for gone in ("btnView", "viewPanel"):
+            self.assertNotIn(f'id="{gone}"', doc)
+        panel = doc.split('<div class="toolbar-controls">')[1].split("</header>")[0]
         for select_id, values in (
             ("selRuby", ["on", "hover", "off"]),
             ("selTrans", ["both", "ko", "ori"]),
