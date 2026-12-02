@@ -342,7 +342,7 @@ def build_figures_html(vol_key, chapter, page_meta, page_notes, translations, fi
 
     for number, fig in enumerate(chapter.figures, 1):
         title = re.sub(r"^###\s+", "", fig.title.text)
-        heading("h3", "sec-h3", f"{vol_id}-f{number}", fig.title, 3)
+        heading("h3", "sec-h3 fig-title", f"{vol_id}-f{number}", fig.title, 3)
         box = [
             '<details class="fig-fold"><summary class="fig-fold-bar"></summary>'
             f'<div class="fig-box fig-kind-{fig.kind}">'
@@ -737,6 +737,8 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
     figure_parts, figure_toc = build_figures_html(
         vol_key, chapter, page_meta, page_notes, translations, figures_dir, body_ids
     )
+    if chapter.figures:  # 처음에는 그림이 모두 접혀 있으므로 그림 목록도 숨긴다
+        html_parts[0] = html_parts[0].replace(">", ' data-figs="hidden">', 1)
     html_parts[1:1] = figure_parts
     return "\n".join(defer_ruby(part) for part in html_parts), figure_toc + toc
 
@@ -1393,6 +1395,9 @@ body.core-only .standalone-note-para {
 /* 圖式: 배치도(격자)와 원본 그림 */
 .fig-tools { margin: 0.2rem 0 0.9rem; }
 .fig-fold { margin: 0.5rem 0 1.8rem; }
+/* 그림을 모두 접은 권에서는 그림 제목 줄도 감추고 '그림 모두 펼치기' 단추만 남긴다 */
+.volume-section[data-figs="hidden"] .fig-title,
+.volume-section[data-figs="hidden"] details.fig-fold { display: none; }
 .fig-fold-bar {
   cursor: pointer;
   list-style: none;
@@ -1754,6 +1759,8 @@ mark.search-hit.current-hit {
   .fig-box { break-inside: avoid; }
   .fig-fold-bar { display: none; }
   .fig-tools { display: none; }
+  .volume-section[data-figs="hidden"] .fig-title,
+  .volume-section[data-figs="hidden"] details.fig-fold { display: block !important; }
 }
 """
 
@@ -1829,6 +1836,7 @@ JS_SCRIPT = r"""
   function revealElementSection(el) {
     openFolds(el);
     const sec = el.closest('.volume-section');
+    if (sec && sec.matches('[data-figs="hidden"]')) sec.dataset.figs = 'shown';
     if (sec && sec.classList.contains('hidden-vol')) {
       setActiveVol(sec.id === 'guide' ? 'guide' : 'all');
     }
@@ -1897,6 +1905,7 @@ JS_SCRIPT = r"""
   const figFoldsOf = btn => Array.from(btn.closest('.volume-section').querySelectorAll('details.fig-fold'));
   function syncFigButtons() {
     figButtons.forEach(btn => {
+      btn.closest('.volume-section').dataset.figs = figFoldsOf(btn).some(d => d.open) ? 'shown' : 'hidden';
       const anyClosed = figFoldsOf(btn).some(d => !d.open);
       btn.textContent = anyClosed ? '그림 모두 펼치기' : '그림 모두 접기';
       btn.classList.toggle('active', !anyClosed);

@@ -478,6 +478,23 @@ class FigureHtmlTest(unittest.TestCase):
         self.assertNotIn("getElementById('btnPages')", script)
         self.assertIn("getElementById('chkPages')", script)
 
+    def test_folded_mode_hides_the_figure_list_until_figures_are_shown(self):
+        doc = self.build()
+        volume = rehydrate(doc).split('class="volume-section" id="vol3"')[1].split('class="volume-section" id="vol4"')[0]
+        self.assertIn('data-figs="hidden"', doc.split('<section class="volume-section" id="vol3"')[1][:80])  # 처음엔 목록을 숨김
+        self.assertEqual(volume.count('class="sec-h3 fig-title'), 2)  # 그림 제목 줄에 표지
+        css = build_html.CSS_STYLES
+        screen, printed = css.split("@media print")
+        self.assertIn('.volume-section[data-figs="hidden"] .fig-title', screen)
+        self.assertIn('.volume-section[data-figs="hidden"] details.fig-fold', screen)
+        self.assertIn("display: none", screen.split('.volume-section[data-figs="hidden"] .fig-title')[1][:260])
+        self.assertIn("display: block !important", printed)  # 인쇄할 때는 모두 보임
+        script = build_html.JS_SCRIPT
+        handler = script.split("const figButtons = ")[1].split("// 그림 단추 끝")[0]
+        self.assertIn("dataset.figs", handler)
+        reveal = script.split("function revealElementSection(el) {")[1].split("\n  }")[0]
+        self.assertIn("data-figs=\"hidden\"", reveal)  # 링크·목차·검색으로 숨긴 그림에 가면 목록을 다시 보임
+
     def test_picture_without_labels_has_no_empty_list(self):
         pages = dict(FIGURE_PAGES)
         pages[127] = pages[127].replace("\n\n充耳\n", "\n")
