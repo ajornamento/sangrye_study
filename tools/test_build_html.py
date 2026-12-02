@@ -435,6 +435,15 @@ class FigureHtmlTest(unittest.TestCase):
         self.assertIn("el.nextElementSibling", script.split("function openFolds(el) {")[1].split("\n  }")[0])
         self.assertIn("details.fig-fold:not([open])", script)  # 인쇄할 때는 모두 편다
 
+    def test_toolbar_button_folds_and_unfolds_all_figures(self):
+        doc = self.build()
+        self.assertIn('id="btnFigs"', doc)
+        script = build_html.JS_SCRIPT
+        handler = script.split("const btnFigs = document.getElementById('btnFigs');")[1].split("// 그림 단추 끝")[0]
+        self.assertIn("details.fig-fold", handler)
+        self.assertIn("some(d => !d.open)", handler)  # 하나라도 접혀 있으면 모두 펼침, 아니면 모두 접음
+        self.assertIn("'toggle'", handler)  # 그림을 하나씩 접고 펴도 단추 글자를 맞춘다
+
     def test_picture_without_labels_has_no_empty_list(self):
         pages = dict(FIGURE_PAGES)
         pages[127] = pages[127].replace("\n\n充耳\n", "\n")
