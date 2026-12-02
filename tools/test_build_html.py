@@ -444,6 +444,13 @@ class FigureHtmlTest(unittest.TestCase):
         self.assertIn("some(d => !d.open)", handler)  # 하나라도 접혀 있으면 모두 펼침, 아니면 모두 접음
         self.assertIn("'toggle'", handler)  # 그림을 하나씩 접고 펴도 단추 글자를 맞춘다
 
+    def test_korean_only_heading_keeps_its_bullet_on_the_same_line(self):
+        # 번역을 한글만으로 보면 원문 제목이 숨겨지고, 블록인 한글 제목 앞의 ▪가 따로 한 줄을 차지하던 문제
+        css = build_html.CSS_STYLES
+        self.assertIn('body[data-trans="ko"] .has-ko > .ko-heading', css)
+        rule = css.split('body[data-trans="ko"] .has-ko > .ko-heading {')[1].split("}")[0]
+        self.assertIn("display: inline", rule)
+
     def test_picture_without_labels_has_no_empty_list(self):
         pages = dict(FIGURE_PAGES)
         pages[127] = pages[127].replace("\n\n充耳\n", "\n")

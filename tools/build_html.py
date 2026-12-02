@@ -1559,6 +1559,7 @@ body[data-trans="ko"] .has-ko > .ori-span {
 }
 
 body[data-trans="ko"] .has-ko > .ko-heading {
+  display: inline;
   font-size: 0.95em;
   color: var(--ink-main);
   margin-top: 0;
