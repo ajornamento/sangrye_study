@@ -58,8 +58,11 @@ class SiteTest(unittest.TestCase):
         self.assertRegex(doc, r'<a class="toc-link" href="vol4\.html#[^"]+"')
         self.assertNotIn('href="vol3.html#', doc)
         # 현재 권만 펼쳐 두고, 다른 권은 접어 둔다
-        self.assertRegex(doc, r'<div class="toc-vol-group" data-vol-id="vol3">')
-        self.assertRegex(doc, r'<div class="toc-vol-group collapsed" data-vol-id="vol4">')
+        for vol in VOLS:  # 처음에는 목차를 모두 접어 둔다
+            self.assertIn(f'<div class="toc-vol-group collapsed" data-vol-id="{vol}">', doc)
+        self.assertRegex(doc, r'<li class="toc-item lvl-3 sec-closed"')
+        self.assertIn('aria-expanded="false"', doc)
+        self.assertNotIn("toc-ko-badge", doc.split("</aside>")[0])
 
     def test_guide_links_into_the_right_volume_files(self):
         doc = self.files["guide.html"]

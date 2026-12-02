@@ -328,7 +328,7 @@ a.vol-tab { text-decoration: none; display: inline-block; }
   font-size: 12px;
   cursor: pointer;
 }
-.toc-sec-toggle.closed { transform: rotate(-90deg); }
+.toc-sec-toggle.closed, .toc-sec-toggle[aria-expanded="false"] { transform: rotate(-90deg); }
 .toc-item.sec-closed { display: none; }
 
 .toc-item.lvl-2 > a {

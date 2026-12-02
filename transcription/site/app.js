@@ -539,6 +539,16 @@
   });
   window.addEventListener('afterprint', () => foldedForPrint.forEach(d => d.open = false));
 
+  // 도착한 자리가 접힌 목차 안에 있으면 그 권과 대항목을 펼쳐 지금 위치를 보여 준다
+  function revealTocFor(id) {
+    const link = document.querySelector('.toc-link[href$="#' + id + '"]');
+    if (!link) return;
+    const li = link.closest('.toc-item');
+    li.closest('.toc-vol-group')?.classList.remove('collapsed');
+    const btn = document.querySelector('button.toc-sec-toggle[data-sec="' + li.dataset.sec + '"]');
+    if (btn) setSecClosed(btn, false);
+  }
+
   // 다른 권에서 주소(#쪽번호·#제목, ?q=검색어)로 들어왔을 때: 접힌 그림을 펴고 그 자리로 간다
   const arrivedQuery = new URLSearchParams(location.search).get('q');
   const arrivedTarget = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
@@ -553,5 +563,6 @@
   } else if (arrivedTarget) {
     revealElementSection(arrivedTarget);
     jumpTo(arrivedTarget);
+    revealTocFor(arrivedTarget.id);
   }
 })();

@@ -1076,7 +1076,7 @@ a.vol-tab { text-decoration: none; display: inline-block; }
   font-size: 12px;
   cursor: pointer;
 }
-.toc-sec-toggle.closed { transform: rotate(-90deg); }
+.toc-sec-toggle.closed, .toc-sec-toggle[aria-expanded="false"] { transform: rotate(-90deg); }
 .toc-item.sec-closed { display: none; }
 
 .toc-item.lvl-2 > a {
@@ -2343,6 +2343,16 @@ JS_SCRIPT = r"""
   });
   window.addEventListener('afterprint', () => foldedForPrint.forEach(d => d.open = false));
 
+  // 도착한 자리가 접힌 목차 안에 있으면 그 권과 대항목을 펼쳐 지금 위치를 보여 준다
+  function revealTocFor(id) {
+    const link = document.querySelector('.toc-link[href$="#' + id + '"]');
+    if (!link) return;
+    const li = link.closest('.toc-item');
+    li.closest('.toc-vol-group')?.classList.remove('collapsed');
+    const btn = document.querySelector('button.toc-sec-toggle[data-sec="' + li.dataset.sec + '"]');
+    if (btn) setSecClosed(btn, false);
+  }
+
   // 다른 권에서 주소(#쪽번호·#제목, ?q=검색어)로 들어왔을 때: 접힌 그림을 펴고 그 자리로 간다
   const arrivedQuery = new URLSearchParams(location.search).get('q');
   const arrivedTarget = location.hash.length > 1 ? document.getElementById(decodeURIComponent(location.hash.slice(1))) : null;
@@ -2357,6 +2367,7 @@ JS_SCRIPT = r"""
   } else if (arrivedTarget) {
     revealElementSection(arrivedTarget);
     jumpTo(arrivedTarget);
+    revealTocFor(arrivedTarget.id);
   }
 })();
 """
@@ -2478,7 +2489,7 @@ def _prepare(pages, translations, figures_dir):
     return sections, tocs, build_guide_section(pages, page_notes)
 
 
-def _sidebar_group(vol_key, toc, prefix="", collapsed=False):
+def _sidebar_group(vol_key, toc, prefix="", collapsed=True):
     """왼쪽 목차의 한 권 묶음. prefix 는 다른 권 파일로 갈 때 붙이는 파일 이름이다."""
     meta = VOLUME_META[vol_key]
     toc_items = []
@@ -2492,19 +2503,19 @@ def _sidebar_group(vol_key, toc, prefix="", collapsed=False):
         toggle = ""
         if lvl == 2:
             toggle = (
-                f'<button type="button" class="toc-sec-toggle" data-sec="{sec_id}" aria-expanded="true" '
+                f'<button type="button" class="toc-sec-toggle" data-sec="{sec_id}" aria-expanded="false" '
                 f'title="아래 소제목 접기·펴기">▾</button>'
                 if has_children
                 else '<span class="toc-sec-toggle toc-sec-none"></span>'
             )
         esc_title = html.escape(item["title"])
         toc_reading = html.escape(hanja_readings.plain_reading_string(item["title"]))
-        ko_badge = '<span class="toc-ko-badge">역</span>' if item.get("translated") and lvl == 2 else ""
+        closed = " sec-closed" if lvl == 3 else ""  # 처음에는 소제목을 모두 접어 둔다
         toc_items.append(
-            f'<li class="toc-item lvl-{lvl}" data-sec="{sec_id}">'
+            f'<li class="toc-item lvl-{lvl}{closed}" data-sec="{sec_id}">'
             f'{toggle}'
             f'<a class="toc-link" href="{prefix}#{item["id"]}" title="{toc_reading}">'
-            f'<span>{esc_title}{ko_badge}</span>'
+            f'<span>{esc_title}</span>'
             f'<span class="toc-pnum">p.{item["page"]}</span>'
             f'</a></li>'
         )
@@ -2562,9 +2573,9 @@ def _render_document(sections, tocs, guide_html, current):
     for vol_key, meta in VOLUME_META.items():
         if paged:
             here = meta["id"] == current
-            groups.append(_sidebar_group(vol_key, tocs[vol_key], "" if here else f'{meta["id"]}.html', not here))
+            groups.append(_sidebar_group(vol_key, tocs[vol_key], "" if here else f'{meta["id"]}.html'))
         else:
-            groups.append(_sidebar_group(vol_key, tocs[vol_key]))
+            groups.append(_sidebar_group(vol_key, tocs[vol_key], collapsed=False))
 
     if not paged:
         body_html = "".join(sections.values()) + guide_html

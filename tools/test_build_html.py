@@ -491,7 +491,7 @@ class FigureHtmlTest(unittest.TestCase):
         side = doc.split('class="toc-vol-group" data-vol-id="vol3"')[1].split('class="toc-vol-group"')[0]
         self.assertIn('<button type="button" class="toc-sec-toggle"', side)  # 圖式·본문 대항목마다 접는 단추
         self.assertIn('data-sec="vol3-0"', side)
-        self.assertRegex(side, r'<li class="toc-item lvl-3" data-sec="vol3-0">')
+        self.assertRegex(side, r'<li class="toc-item lvl-3 sec-closed" data-sec="vol3-0">')
         css = build_html.CSS_STYLES
         self.assertIn(".toc-item.sec-closed", css)
         script = build_html.JS_SCRIPT
