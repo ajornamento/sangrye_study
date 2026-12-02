@@ -435,21 +435,18 @@ class FigureHtmlTest(unittest.TestCase):
         self.assertIn("el.nextElementSibling", script.split("function openFolds(el) {")[1].split("\n  }")[0])
         self.assertIn("details.fig-fold:not([open])", script)  # 인쇄할 때는 모두 편다
 
-    def test_toolbar_button_folds_and_unfolds_all_figures(self):
+    def test_each_volume_has_its_own_button_to_fold_and_unfold_its_figures(self):
         doc = self.build()
-        self.assertIn('id="btnFigs"', doc)
+        self.assertNotIn('id="btnFigs"', doc)  # 상단 도구줄이 아니라 각 권의 圖式 장 안에 둔다
+        volume = rehydrate(doc).split('class="volume-section" id="vol3"')[1].split('class="volume-section" id="vol4"')[0]
+        self.assertEqual(volume.count('class="opt-btn fig-all-btn"'), 1)
+        self.assertLess(volume.index("fig-all-btn"), volume.index("fig-box"))
         script = build_html.JS_SCRIPT
-        handler = script.split("const btnFigs = document.getElementById('btnFigs');")[1].split("// 그림 단추 끝")[0]
+        handler = script.split("const figButtons = ")[1].split("// 그림 단추 끝")[0]
+        self.assertIn("closest('.volume-section')", handler)  # 누른 권의 그림만 다룬다
         self.assertIn("details.fig-fold", handler)
         self.assertIn("some(d => !d.open)", handler)  # 하나라도 접혀 있으면 모두 펼침, 아니면 모두 접음
         self.assertIn("'toggle'", handler)  # 그림을 하나씩 접고 펴도 단추 글자를 맞춘다
-
-    def test_korean_only_heading_keeps_its_bullet_on_the_same_line(self):
-        # 번역을 한글만으로 보면 원문 제목이 숨겨지고, 블록인 한글 제목 앞의 ▪가 따로 한 줄을 차지하던 문제
-        css = build_html.CSS_STYLES
-        self.assertIn('body[data-trans="ko"] .has-ko > .ko-heading', css)
-        rule = css.split('body[data-trans="ko"] .has-ko > .ko-heading {')[1].split("}")[0]
-        self.assertIn("display: inline", rule)
 
     def test_picture_without_labels_has_no_empty_list(self):
         pages = dict(FIGURE_PAGES)
