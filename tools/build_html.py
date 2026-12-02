@@ -339,7 +339,7 @@ def build_figures_html(vol_key, chapter, page_meta, page_notes, translations, fi
         title = re.sub(r"^###\s+", "", fig.title.text)
         heading("h3", "sec-h3", f"{vol_id}-f{number}", fig.title, 3)
         box = [
-            '<details class="fig-fold" open><summary class="fig-fold-bar"></summary>'
+            '<details class="fig-fold"><summary class="fig-fold-bar"></summary>'
             f'<div class="fig-box fig-kind-{fig.kind}">'
         ]
         marks = page_marks(fig.pages)
@@ -1559,6 +1559,7 @@ body[data-trans="ko"] .has-ko > .ori-span {
 }
 
 body[data-trans="ko"] .has-ko > .ko-heading {
+  display: inline;
   font-size: 0.95em;
   color: var(--ink-main);
   margin-top: 0;
@@ -1864,6 +1865,24 @@ JS_SCRIPT = r"""
 
   bindToggle('btnCoreOnly', 'core-only', false);
   bindToggle('btnJeguSplit', 'jegu-split', false);
+
+  // 圖式의 그림을 한꺼번에 접고 편다
+  const btnFigs = document.getElementById('btnFigs');
+  const figFolds = () => Array.from(document.querySelectorAll('details.fig-fold'));
+  function syncFigsButton() {
+    if (!btnFigs) return;
+    const anyClosed = figFolds().some(d => !d.open);
+    btnFigs.textContent = anyClosed ? '그림 모두 펼치기' : '그림 모두 접기';
+    btnFigs.classList.toggle('active', !anyClosed);
+  }
+  btnFigs?.addEventListener('click', () => {
+    const open = figFolds().some(d => !d.open);
+    figFolds().forEach(d => { d.open = open; });
+    syncFigsButton();
+  });
+  document.addEventListener('toggle', syncFigsButton, true);
+  syncFigsButton();
+  // 그림 단추 끝
   bindToggle('btnPages', 'hide-pages', true);
 
   // 한자음 루비는 화면 근처의 본문에만 만든다. 5만 개를 모두 두면 권을 바꿀 때 몇 초씩 걸린다.
@@ -2413,6 +2432,7 @@ def generate_html_document(pages, translations=None, figures_dir=FIGURES_DIR):
       </div>
       <button type="button" class="opt-btn active" id="btnRuby" title="한자 독음(음) 표시 전환 (켜짐 / 마우스 / 꺼짐)">한자음: 켜짐</button>
       <button type="button" class="opt-btn active" id="btnTrans" title="한글 번역 보기 전환 (대역 / 한글만 / 원문만)">번역: 대역</button>
+      <button type="button" class="opt-btn" id="btnFigs" title="圖式의 그림을 모두 펼치거나 접습니다">그림 모두 펼치기</button>
       <button type="button" class="opt-btn" id="btnCoreOnly" title="세주·선유설·제구를 접고 가례 본문과 보충문만 읽습니다">본문만</button>
       <button type="button" class="opt-btn active" id="btnJeguSplit" title="제구(諸具) 물품을 항목별로 줄바꿈해 표시합니다">제구 줄바꿈</button>
       <button type="button" class="opt-btn" id="btnBrackets" title="원문 전사 괄호 기호(〈〉｛｝) 표시 전환">괄호 기호</button>
