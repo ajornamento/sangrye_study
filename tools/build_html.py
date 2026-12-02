@@ -339,7 +339,7 @@ def build_figures_html(vol_key, chapter, page_meta, page_notes, translations, fi
         title = re.sub(r"^###\s+", "", fig.title.text)
         heading("h3", "sec-h3", f"{vol_id}-f{number}", fig.title, 3)
         box = [
-            '<details class="fig-fold" open><summary class="fig-fold-bar"></summary>'
+            '<details class="fig-fold"><summary class="fig-fold-bar"></summary>'
             f'<div class="fig-box fig-kind-{fig.kind}">'
         ]
         marks = page_marks(fig.pages)

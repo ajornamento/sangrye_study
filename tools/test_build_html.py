@@ -423,7 +423,8 @@ class FigureHtmlTest(unittest.TestCase):
 
     def test_each_figure_folds_and_opens_again_when_reached(self):
         doc = self.build()
-        self.assertEqual(doc.count('<details class="fig-fold" open'), 2)  # 그림마다 하나, 처음엔 펼침
+        self.assertEqual(doc.count('<details class="fig-fold"'), 2)  # 그림마다 하나
+        self.assertIsNone(re.search(r'<details class="fig-fold"[^>]*\sopen', doc))  # 처음엔 접힘
         self.assertEqual(doc.count('<summary class="fig-fold-bar"></summary>'), 2)
         css = build_html.CSS_STYLES
         self.assertIn('content: "▾ 그림 접기"', css)
