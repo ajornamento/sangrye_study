@@ -115,6 +115,49 @@ def assemble_volume_tokens(pages, numbers, page_meta):
     return out
 
 
+PAIR_SPLIT_LENGTH = 150  # 원문이 이보다 긴 덩어리는 ○ 에서도 나눈다
+SPLIT_SCAN = re.compile(r"\x00PAGE:[^\x01]+\x01|\s+|.", re.S)
+
+
+def _cut(text, wanted):
+    """wanted(글자, 앞의 글자) 가 참인 자리에서 text 를 자른다. 쪽 표시와 빈칸은 앞의 글자로 치지 않는다."""
+    cuts, prev = [], ""
+    for m in SPLIT_SCAN.finditer(text):
+        token = m.group(0)
+        if token.startswith("\x00") or token.isspace():
+            continue
+        if prev and wanted(token, prev):
+            cuts.append(m.start())
+        prev = token
+    return [text[a:b] for a, b in zip([0] + cuts, cuts + [len(text)])]
+
+
+def _item_start(ch, prev):
+    return ch == "【" and prev in ("〉", "｝")
+
+
+def _circle(ch, prev):
+    return ch == "○" and prev not in BRACKET_OPEN
+
+
+def split_pairs(ori, ko, jegu=False):
+    """원문 덩어리와 번역을 같은 자리(제구 물품, 긴 덩어리의 ○)에서 나눠 (원문, 번역) 짝으로 돌려준다.
+
+    양쪽의 조각 수가 다르면 그 자리에서는 나누지 않는다.
+    """
+    pairs = [(ori, ko)]
+    for wanted, only_long in ([(_item_start, False)] if jegu else []) + [(_circle, True)]:
+        out = []
+        for o, k in pairs:
+            if only_long and len(strip_page_tokens(o)) <= PAIR_SPLIT_LENGTH:
+                out.append((o, k))
+                continue
+            o_parts, k_parts = _cut(o, wanted), _cut(k, wanted)
+            out += list(zip(o_parts, k_parts)) if len(o_parts) == len(k_parts) else [(o, k)]
+        pairs = out
+    return pairs
+
+
 def render_inline(text, stack, page_notes, current_page_ref, jegu_items=False, with_ruby=True):
     """문단 하나를 인라인 HTML로 렌더링한다.
 
@@ -593,18 +636,20 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
                     sp_clean = re.sub(r"\n>\s?", "", sp_clean)
                     is_an = "〔按〕" in strip_page_tokens(sp_clean)[:12]
                     p_cls = "ref-para an-para" if is_an else "ref-para"
-                    ori_sp = render_inline(sp_clean, stack, page_notes, current_page_ref)
                     if s_i < len(ko_sub_paras):
                         ko_sp_clean = re.sub(r"^>\s?", "", ko_sub_paras[s_i].strip())
                         ko_sp_clean = re.sub(r"\n>\s?", "", ko_sp_clean)
-                        ko_sp = render_inline(ko_sp_clean, ko_stack, {}, current_page_ref, with_ruby=False)
-                        ref_paras.append(
-                            f'<div class="{p_cls} has-ko">'
-                            f'<p class="ori-subpara">{ori_sp}</p>'
-                            f'<p class="ko-subpara">{ko_sp}</p>'
-                            f'</div>'
-                        )
+                        for n, (o_part, k_part) in enumerate(split_pairs(sp_clean, ko_sp_clean)):
+                            ori_sp = render_inline(o_part, stack, page_notes, current_page_ref)
+                            ko_sp = render_inline(k_part, ko_stack, {}, current_page_ref, with_ruby=False)
+                            ref_paras.append(
+                                f'<div class="{p_cls if n == 0 else "ref-para"} has-ko">'
+                                f'<p class="ori-subpara">{ori_sp}</p>'
+                                f'<p class="ko-subpara">{ko_sp}</p>'
+                                f'</div>'
+                            )
                     else:
+                        ori_sp = render_inline(sp_clean, stack, page_notes, current_page_ref)
                         ref_paras.append(f'<p class="{p_cls}">{ori_sp}</p>')
                 idx += 1
             html_parts.append('<div class="ref-box">' + "".join(ref_paras) + "</div>")
@@ -634,21 +679,25 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
                 ):
                     break
                 if nxt_clean.startswith("【") or (nxt_clean.startswith("〈") and nxt_clean.endswith("〉")) or stack:
-                    item_html = render_inline(
-                        blocks[idx], stack, page_notes, current_page_ref, jegu_items=True
-                    )
                     ko_item_raw = pop_ko()
                     if ko_item_raw:
-                        ko_item_html = render_inline(
-                            ko_item_raw, ko_stack, {}, current_page_ref, jegu_items=True, with_ruby=False
-                        )
-                        jegu_parts.append(
-                            f'<div class="jegu-body has-ko">'
-                            f'<div class="ori-block">{item_html}</div>'
-                            f'<div class="ko-block">{ko_item_html}</div>'
-                            f'</div>'
-                        )
+                        for o_part, k_part in split_pairs(blocks[idx], ko_item_raw, jegu=True):
+                            item_html = render_inline(
+                                o_part, stack, page_notes, current_page_ref, jegu_items=True
+                            )
+                            ko_item_html = render_inline(
+                                k_part, ko_stack, {}, current_page_ref, jegu_items=True, with_ruby=False
+                            )
+                            jegu_parts.append(
+                                f'<div class="jegu-body has-ko">'
+                                f'<div class="ori-block">{item_html}</div>'
+                                f'<div class="ko-block">{ko_item_html}</div>'
+                                f'</div>'
+                            )
                     else:
+                        item_html = render_inline(
+                            blocks[idx], stack, page_notes, current_page_ref, jegu_items=True
+                        )
                         jegu_parts.append(f'<div class="jegu-body">{item_html}</div>')
                     idx += 1
                 else:
@@ -715,17 +764,19 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
             continue
 
         # 일반 본문 문단 (家禮 本註 + 인라인 증보·세주)
-        inner = render_inline(raw, stack, page_notes, current_page_ref)
         ko_raw = pop_ko()
         if ko_raw:
-            ko_inner = render_inline(ko_raw, ko_stack, {}, current_page_ref, with_ruby=False)
-            html_parts.append(
-                f'<div class="para-pair has-ko">'
-                f'<p class="body-para ori-block">{inner}</p>'
-                f'<p class="body-para ko-block">{ko_inner}</p>'
-                f'</div>'
-            )
+            for o_part, k_part in split_pairs(raw, ko_raw):
+                inner = render_inline(o_part, stack, page_notes, current_page_ref)
+                ko_inner = render_inline(k_part, ko_stack, {}, current_page_ref, with_ruby=False)
+                html_parts.append(
+                    f'<div class="para-pair has-ko">'
+                    f'<p class="body-para ori-block">{inner}</p>'
+                    f'<p class="body-para ko-block">{ko_inner}</p>'
+                    f'</div>'
+                )
         else:
+            inner = render_inline(raw, stack, page_notes, current_page_ref)
             html_parts.append(f'<p class="body-para">{inner}</p>')
         idx += 1
 
@@ -1957,7 +2008,6 @@ JS_SCRIPT = r"""
     box.addEventListener('change', () => apply(box.checked));
   }
   bindCheck('chkCoreOnly', on => body.classList.toggle('core-only', on));
-  bindCheck('chkJegu', on => body.classList.toggle('jegu-split', on));
   bindCheck('chkPages', on => body.classList.toggle('hide-pages', !on));
 
   // 圖式의 그림을 권마다 한꺼번에 접고 편다
@@ -2666,7 +2716,6 @@ def _render_document(sections, tocs, guide_html, current):
         </select>
       </label>
       <label class="tb-check" title="세주·선유설·제구를 접고 가례 본문과 보충문만 읽습니다"><input type="checkbox" id="chkCoreOnly"> 본문만</label>
-      <label class="tb-check" title="제구(諸具) 물품을 항목별로 줄바꿈해 표시합니다"><input type="checkbox" id="chkJegu" checked> 제구 줄바꿈</label>
       <label class="tb-check" title="PDF 쪽 번호와 장차 배지를 표시합니다"><input type="checkbox" id="chkPages" checked> 쪽 번호</label>
       <button type="button" class="icon-btn" id="fontSmaller" title="글자 작게">A-</button>
       <button type="button" class="icon-btn" id="fontReset" title="기본 크기">A</button>

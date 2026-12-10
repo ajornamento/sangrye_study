@@ -453,7 +453,7 @@ class FigureHtmlTest(unittest.TestCase):
         ):
             block = re.search(rf'<select id="{select_id}"[^>]*>(.*?)</select>', panel, re.S).group(1)
             self.assertEqual(re.findall(r'<option value="([^"]+)"', block), values, select_id)
-        for box_id in ("chkCoreOnly", "chkJegu", "chkPages"):
+        for box_id in ("chkCoreOnly", "chkPages"):
             self.assertRegex(panel, rf'<input type="checkbox" id="{box_id}"')
         for button_id in ("fontSmaller", "fontReset", "fontLarger"):
             self.assertIn(f'id="{button_id}"', panel)

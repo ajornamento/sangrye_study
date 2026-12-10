@@ -138,7 +138,6 @@
     box.addEventListener('change', () => apply(box.checked));
   }
   bindCheck('chkCoreOnly', on => body.classList.toggle('core-only', on));
-  bindCheck('chkJegu', on => body.classList.toggle('jegu-split', on));
   bindCheck('chkPages', on => body.classList.toggle('hide-pages', !on));
 
   // 圖式의 그림을 권마다 한꺼번에 접고 편다

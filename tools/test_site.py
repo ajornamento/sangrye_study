@@ -109,6 +109,17 @@ class SiteTest(unittest.TestCase):
         self.assertIn("疾病", by_page[132]["t"])
         self.assertIn("정침", by_page[132]["t"])  # 국역도 색인에 들어 있다
 
+    def test_pairs_split_at_goods_and_at_circles_of_long_blocks(self):
+        long_note = "甲" * build_html.PAIR_SPLIT_LENGTH
+        pairs = build_html.split_pairs(
+            f"【牀】〈{long_note}○乙〉【席】〈丙○丁〉", "【평상】〈가○나〉【돗자리】〈다○라〉", jegu=True
+        )
+        self.assertEqual(
+            [ko for _, ko in pairs], ["【평상】〈가", "○나〉", "【돗자리】〈다○라〉"]
+        )
+        # 나눔 자리 수가 다르면 나누지 않는다
+        self.assertEqual(len(build_html.split_pairs(long_note + "○乙", "가")), 1)
+
     def test_viewer_script_handles_page_mode(self):
         script = build_html.JS_SCRIPT
         self.assertIn("button.vol-tab", script)  # 링크 탭에는 전환 코드를 붙이지 않는다
