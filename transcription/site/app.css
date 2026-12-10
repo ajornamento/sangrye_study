@@ -551,12 +551,10 @@ a.vol-tab { text-decoration: none; display: inline-block; }
   vertical-align: baseline;
 }
 
-/* 【 〕 안의 원문 괄호 문자는 기본적으로 시각 배지로 대체하고 토글 시 표시 */
+/* 〔 〕【 】는 배지가 괄호를 대신한다. 층위를 가르는 ｛ ｝〈 〉는 항상 보인다. */
 .brk-c { display: none; }
-body.show-brackets .brk-c { display: inline; opacity: 0.65; }
 
 .brk { opacity: 0.55; font-weight: 400; }
-body.hide-brackets .brk { display: none; }
 
 /* 단락 구분 ○ */
 .circle-mark {

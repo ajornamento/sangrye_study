@@ -139,10 +139,6 @@
   }
   bindCheck('chkCoreOnly', on => body.classList.toggle('core-only', on));
   bindCheck('chkJegu', on => body.classList.toggle('jegu-split', on));
-  bindCheck('chkBrackets', on => {
-    body.classList.toggle('show-brackets', on);
-    body.classList.toggle('hide-brackets', !on);
-  });
   bindCheck('chkPages', on => body.classList.toggle('hide-pages', !on));
 
   // 圖式의 그림을 권마다 한꺼번에 접고 편다
@@ -408,7 +404,14 @@
   const globalBox = document.getElementById('globalResults');
   let indexPromise = null;
   function loadIndex() {
-    if (!indexPromise) indexPromise = fetch('search-index.json').then(r => r.json());
+    // file:// 로 열면 fetch 가 막히므로 <script> 로 읽는다
+    if (!indexPromise) indexPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'search-index.js';
+      s.onload = () => resolve(window.SARYE_INDEX);
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
     return indexPromise;
   }
   const volLabels = { 'vol3.html': '卷三', 'vol4.html': '卷四', 'vol5.html': '卷五', 'vol6.html': '卷六' };

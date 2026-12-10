@@ -1,3 +1,4 @@
 document/*.pdf
 __pycache__/
+dist/
 *.py[cod]

@@ -4,7 +4,7 @@
   python tools/build_html.py --out transcription/site
 
 권마다 vol3.html~vol6.html, 범례 guide.html, 공통 app.css·app.js, 전권 검색 색인
-search-index.json, 그림 figures/ 를 출력 폴더에 만든다.
+search-index.js, 그림 figures/ 를 출력 폴더에 만든다.
 """
 import argparse
 import html
@@ -1299,12 +1299,10 @@ a.vol-tab { text-decoration: none; display: inline-block; }
   vertical-align: baseline;
 }
 
-/* 【 〕 안의 원문 괄호 문자는 기본적으로 시각 배지로 대체하고 토글 시 표시 */
+/* 〔 〕【 】는 배지가 괄호를 대신한다. 층위를 가르는 ｛ ｝〈 〉는 항상 보인다. */
 .brk-c { display: none; }
-body.show-brackets .brk-c { display: inline; opacity: 0.65; }
 
 .brk { opacity: 0.55; font-weight: 400; }
-body.hide-brackets .brk { display: none; }
 
 /* 단락 구분 ○ */
 .circle-mark {
@@ -1960,10 +1958,6 @@ JS_SCRIPT = r"""
   }
   bindCheck('chkCoreOnly', on => body.classList.toggle('core-only', on));
   bindCheck('chkJegu', on => body.classList.toggle('jegu-split', on));
-  bindCheck('chkBrackets', on => {
-    body.classList.toggle('show-brackets', on);
-    body.classList.toggle('hide-brackets', !on);
-  });
   bindCheck('chkPages', on => body.classList.toggle('hide-pages', !on));
 
   // 圖式의 그림을 권마다 한꺼번에 접고 편다
@@ -2229,7 +2223,14 @@ JS_SCRIPT = r"""
   const globalBox = document.getElementById('globalResults');
   let indexPromise = null;
   function loadIndex() {
-    if (!indexPromise) indexPromise = fetch('search-index.json').then(r => r.json());
+    // file:// 로 열면 fetch 가 막히므로 <script> 로 읽는다
+    if (!indexPromise) indexPromise = new Promise((resolve, reject) => {
+      const s = document.createElement('script');
+      s.src = 'search-index.js';
+      s.onload = () => resolve(window.SARYE_INDEX);
+      s.onerror = reject;
+      document.head.appendChild(s);
+    });
     return indexPromise;
   }
   const volLabels = { 'vol3.html': '卷三', 'vol4.html': '卷四', 'vol5.html': '卷五', 'vol6.html': '卷六' };
@@ -2629,7 +2630,7 @@ def _render_document(sections, tocs, guide_html, current):
   <title>{title}</title>
   {head_assets}
 </head>
-<body class="jegu-split hide-brackets" data-theme="hanji" data-ruby="on">
+<body class="jegu-split" data-theme="hanji" data-ruby="on">
   <header class="topbar">
     <div class="brand-group">
       <button type="button" class="menu-btn" id="menuBtn" aria-label="목차 열기">☰ 목차</button>
@@ -2666,7 +2667,6 @@ def _render_document(sections, tocs, guide_html, current):
       </label>
       <label class="tb-check" title="세주·선유설·제구를 접고 가례 본문과 보충문만 읽습니다"><input type="checkbox" id="chkCoreOnly"> 본문만</label>
       <label class="tb-check" title="제구(諸具) 물품을 항목별로 줄바꿈해 표시합니다"><input type="checkbox" id="chkJegu" checked> 제구 줄바꿈</label>
-      <label class="tb-check" title="원문 전사 괄호 기호를 글자로 표시합니다"><input type="checkbox" id="chkBrackets"> 괄호 기호</label>
       <label class="tb-check" title="PDF 쪽 번호와 장차 배지를 표시합니다"><input type="checkbox" id="chkPages" checked> 쪽 번호</label>
       <button type="button" class="icon-btn" id="fontSmaller" title="글자 작게">A-</button>
       <button type="button" class="icon-btn" id="fontReset" title="기본 크기">A</button>
@@ -2735,7 +2735,7 @@ def generate_site(pages, translations=None, figures_dir=FIGURES_DIR):
     files["app.css"] = CSS_STYLES
     files["app.js"] = JS_SCRIPT
     index.sort(key=lambda e: e["p"])
-    files["search-index.json"] = json.dumps(index, ensure_ascii=False, separators=(",", ":"))
+    files["search-index.js"] = "window.SARYE_INDEX=" + json.dumps(index, ensure_ascii=False, separators=(",", ":")) + ";\n"
     return files
 
 
@@ -2806,7 +2806,7 @@ def main():
 
     files = write_site(pages, args.out)
     body = sum(1 for n in pages for v in build.VOLUMES.values() if v["body"][0] <= n <= v["body"][1])
-    sizes = ", ".join(f"{name} {len(text.encode()) / 1e6:.2f}MB" for name, text in files.items() if name.endswith((".html", ".json")))
+    sizes = ", ".join(f"{name} {len(text.encode()) / 1e6:.2f}MB" for name, text in files.items() if name.endswith((".html", "index.js")))
     print(f"HTML 생성 완료: {args.out} (본문 {body}쪽, 圖式 {len(pages) - body}쪽)\n  {sizes}")
 
 

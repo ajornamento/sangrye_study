@@ -25,7 +25,7 @@ class SiteTest(unittest.TestCase):
     def test_makes_one_page_per_volume_plus_guide_and_shared_assets(self):
         self.assertEqual(
             set(self.files),
-            {f"{v}.html" for v in VOLS} | {"guide.html", "app.css", "app.js", "search-index.json"},
+            {f"{v}.html" for v in VOLS} | {"guide.html", "app.css", "app.js", "search-index.js"},
         )
 
     def test_each_page_holds_only_its_own_volume_and_is_valid(self):
@@ -96,7 +96,7 @@ class SiteTest(unittest.TestCase):
         self.assertRegex(doc, r'<img class="fig-img" src="figures/p0126[^"]*\.png"')
 
     def test_search_index_has_a_plain_text_entry_for_every_page(self):
-        index = json.loads(self.files["search-index.json"])
+        index = json.loads(self.files["search-index.js"].removeprefix("window.SARYE_INDEX=").rstrip(";\n"))
         self.assertEqual({e["p"] for e in index}, set(self.pages))
         by_page = {e["p"]: e for e in index}
         self.assertEqual(by_page[132]["v"], "vol3.html")
@@ -113,14 +113,15 @@ class SiteTest(unittest.TestCase):
         script = build_html.JS_SCRIPT
         self.assertIn("button.vol-tab", script)  # 링크 탭에는 전환 코드를 붙이지 않는다
         self.assertIn("window.SARYE", script)
-        self.assertIn("search-index.json", script)
+        self.assertIn("search-index.js", script)
+        self.assertNotIn("fetch(", script)  # file:// 로 열어도 동작해야 한다
         self.assertIn("location.hash", script)
 
     def test_write_site_writes_files_images_and_old_url_redirect(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "site"
             build_html.write_site(self.pages, out)
-            for name in ("vol3.html", "app.js", "search-index.json"):
+            for name in ("vol3.html", "app.js", "search-index.js"):
                 self.assertTrue((out / name).is_file(), name)
             self.assertTrue((out / "figures" / "p0126.png").is_file())
             old = (Path(tmp) / "sarye_pyeollam.html").read_text(encoding="utf-8")
