@@ -133,7 +133,10 @@ def editor_notes():
 
 
 def editor_note_html(note):
-    return f'<aside class="editor-note"><span class="editor-note-label">편집자 주</span>{html.escape(note)}</aside>'
+    """note 가 목록이면 항목마다 줄을 바꾼다."""
+    lines = note if isinstance(note, list) else [note]
+    body = "<br>".join(html.escape(line) for line in lines)
+    return f'<aside class="editor-note"><span class="editor-note-label">편집자 주</span>{body}</aside>'
 
 
 def text_notes_html(vol_key, ori):

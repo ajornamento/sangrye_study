@@ -124,7 +124,7 @@ class SiteTest(unittest.TestCase):
     def test_every_editor_note_is_shown_under_its_heading(self):
         for (vol, _, anchor), note in build_html.editor_notes().items():
             doc = self.files[f"{build_html.VOLUME_META[vol]['id']}.html"]
-            self.assertIn(html.escape(note), doc, f"{vol} {anchor}: 원문에서 찾지 못했습니다")
+            self.assertIn(build_html.editor_note_html(note), doc, f"{vol} {anchor}: 원문에서 찾지 못했습니다")
 
     def test_viewer_script_handles_page_mode(self):
         script = build_html.JS_SCRIPT
