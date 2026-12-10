@@ -1233,6 +1233,18 @@ a.vol-tab { text-decoration: none; display: inline-block; }
   line-height: 1.8;
 }
 
+/* 제목·목차에 달린 세주: 제목 글자와 섞이지 않게 작고 가늘게 */
+.ori-heading .layer-note,
+.ko-heading .layer-note,
+.toc-note {
+  color: var(--ink-muted);
+  font-weight: 400;
+  letter-spacing: normal;
+}
+.ori-heading .layer-note { font-size: 0.68em; margin-left: 0.3em; }
+.ko-heading .layer-note { font-size: 0.85em; margin-left: 0.2em; }
+.toc-note { font-size: 0.82em; margin-left: 0.25em; }
+
 /* 선유설 · 저자 안설 (> 〈 〉) */
 .ref-box {
   margin: 0.95rem 0 1.15rem 0.9rem;
@@ -2513,7 +2525,7 @@ def _sidebar_group(vol_key, toc, prefix="", collapsed=True):
                 if has_children
                 else '<span class="toc-sec-toggle toc-sec-none"></span>'
             )
-        esc_title = html.escape(item["title"])
+        esc_title = re.sub(r"〈[^〈〉]*〉", r'<span class="toc-note">\g<0></span>', html.escape(item["title"]))
         toc_reading = html.escape(hanja_readings.plain_reading_string(item["title"]))
         closed = " sec-closed" if lvl == 3 else ""  # 처음에는 소제목을 모두 접어 둔다
         toc_items.append(
