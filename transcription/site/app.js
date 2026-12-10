@@ -314,7 +314,7 @@
 
   function highlightTextNodes(root, query) {
     const blocks = root.querySelectorAll(
-      '.fig-text, .vol-title, .vol-subtitle, .ori-heading, .ko-heading, .body-para, .ori-subpara, .ko-subpara, p.ref-para, .jegu-head > span, .jegu-head:not(.has-ko), .jegu-body > div, .jegu-body:not(.has-ko), .form-head > span, .form-head:not(.has-ko), .form-line, .vol-colophon'
+      '.fig-text, .vol-title, .vol-subtitle, .ori-heading, .ko-heading, .body-para, .ori-subpara, .ko-subpara, p.ref-para, .jegu-head > span, .jegu-head:not(.has-ko), .jegu-body > div, .jegu-body:not(.has-ko), .form-head > span, .form-head:not(.has-ko), .form-line, .vol-colophon, .editor-note'
     );
     const isHangulQuery = /^[\uac00-\ud7a3]+$/.test(query);
 

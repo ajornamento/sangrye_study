@@ -115,6 +115,37 @@ def assemble_volume_tokens(pages, numbers, page_meta):
     return out
 
 
+EDITOR_NOTES = Path(__file__).resolve().parent.parent / "translation" / "편집자주.json"
+
+
+def editor_notes():
+    """편집자 주를 {(권, "heading"|"text", 찾는 글): 글} 로 읽는다. 원문·번역과 섞지 않고 따로 싣는다.
+
+    heading 은 ### 제목 아래에, text 는 그 원문 구절이 든 대역 덩어리 아래에 붙는다.
+    """
+    entries = json.loads(EDITOR_NOTES.read_text(encoding="utf-8"))
+    return {
+        (e["vol"], kind, e[kind]): e["note"]
+        for e in entries
+        for kind in ("heading", "text")
+        if kind in e
+    }
+
+
+def editor_note_html(note):
+    return f'<aside class="editor-note"><span class="editor-note-label">편집자 주</span>{html.escape(note)}</aside>'
+
+
+def text_notes_html(vol_key, ori):
+    """원문 덩어리 ori 에 걸린 편집자 주들."""
+    plain = strip_page_tokens(ori)
+    return "".join(
+        editor_note_html(note)
+        for (vol, kind, anchor), note in editor_notes().items()
+        if vol == vol_key and kind == "text" and anchor in plain
+    )
+
+
 PAIR_SPLIT_LENGTH = 150  # 원문이 이보다 긴 덩어리는 ○ 에서도 나눈다
 SPLIT_SCAN = re.compile(r"\x00PAGE:[^\x01]+\x01|\s+|.", re.S)
 
@@ -607,6 +638,9 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
             html_parts.append(
                 f'<h3 class="{h3_cls}" id="{sec_id}"><span class="ori-heading">{h_html}</span>{ko_html}</h3>'
             )
+            note = editor_notes().get((vol_key, "heading", toc_title))
+            if note:
+                html_parts.append(editor_note_html(note))
             link_figures(toc_title, sec_id)
             idx += 1
             continue
@@ -647,6 +681,7 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
                                 f'<p class="ori-subpara">{ori_sp}</p>'
                                 f'<p class="ko-subpara">{ko_sp}</p>'
                                 f'</div>'
+                                + text_notes_html(vol_key, o_part)
                             )
                     else:
                         ori_sp = render_inline(sp_clean, stack, page_notes, current_page_ref)
@@ -693,6 +728,7 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
                                 f'<div class="ori-block">{item_html}</div>'
                                 f'<div class="ko-block">{ko_item_html}</div>'
                                 f'</div>'
+                                + text_notes_html(vol_key, o_part)
                             )
                     else:
                         item_html = render_inline(
@@ -774,6 +810,7 @@ def build_volume_html(vol_key, pages, page_meta, page_notes, translations=None, 
                     f'<p class="body-para ori-block">{inner}</p>'
                     f'<p class="body-para ko-block">{ko_inner}</p>'
                     f'</div>'
+                    + text_notes_html(vol_key, o_part)
                 )
         else:
             inner = render_inline(raw, stack, page_notes, current_page_ref)
@@ -1295,6 +1332,24 @@ a.vol-tab { text-decoration: none; display: inline-block; }
 .ori-heading .layer-note { font-size: 0.68em; margin-left: 0.3em; }
 .ko-heading .layer-note { font-size: 0.85em; margin-left: 0.2em; }
 .toc-note { font-size: 0.82em; margin-left: 0.25em; }
+
+/* 편집자 주: 원전에 없는 설명 */
+.editor-note {
+  margin: 0.4rem 0 0.9rem;
+  padding: 0.5rem 0.8rem;
+  border: 1px dashed var(--border-strong);
+  border-radius: 4px;
+  font-family: "Pretendard", "Malgun Gothic", "Apple SD Gothic Neo", sans-serif;
+  font-size: 0.82em;
+  line-height: 1.7;
+  color: var(--ink-note);
+}
+.editor-note-label {
+  margin-right: 0.5rem;
+  font-weight: 700;
+  color: var(--accent);
+}
+body[data-trans="ori"] .editor-note { display: none; }
 
 /* 선유설 · 저자 안설 (> 〈 〉) */
 .ref-box {
@@ -2184,7 +2239,7 @@ JS_SCRIPT = r"""
 
   function highlightTextNodes(root, query) {
     const blocks = root.querySelectorAll(
-      '.fig-text, .vol-title, .vol-subtitle, .ori-heading, .ko-heading, .body-para, .ori-subpara, .ko-subpara, p.ref-para, .jegu-head > span, .jegu-head:not(.has-ko), .jegu-body > div, .jegu-body:not(.has-ko), .form-head > span, .form-head:not(.has-ko), .form-line, .vol-colophon'
+      '.fig-text, .vol-title, .vol-subtitle, .ori-heading, .ko-heading, .body-para, .ori-subpara, .ko-subpara, p.ref-para, .jegu-head > span, .jegu-head:not(.has-ko), .jegu-body > div, .jegu-body:not(.has-ko), .form-head > span, .form-head:not(.has-ko), .form-line, .vol-colophon, .editor-note'
     );
     const isHangulQuery = /^[\uac00-\ud7a3]+$/.test(query);
 

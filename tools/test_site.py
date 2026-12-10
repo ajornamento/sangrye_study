@@ -1,4 +1,5 @@
 """권별 페이지로 나눈 전자본(build_html.generate_site) 테스트: python -m unittest discover -s tools"""
+import html
 import json
 import re
 import tempfile
@@ -119,6 +120,11 @@ class SiteTest(unittest.TestCase):
         )
         # 나눔 자리 수가 다르면 나누지 않는다
         self.assertEqual(len(build_html.split_pairs(long_note + "○乙", "가")), 1)
+
+    def test_every_editor_note_is_shown_under_its_heading(self):
+        for (vol, _, anchor), note in build_html.editor_notes().items():
+            doc = self.files[f"{build_html.VOLUME_META[vol]['id']}.html"]
+            self.assertIn(html.escape(note), doc, f"{vol} {anchor}: 원문에서 찾지 못했습니다")
 
     def test_viewer_script_handles_page_mode(self):
         script = build_html.JS_SCRIPT
